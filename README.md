@@ -121,6 +121,6 @@ docker run --rm rag-inject-scan pack stats
 uv sync
 uv run ruff check . && uv run ruff format --check .
 uv run pytest               # 單元與整合測試，不需要模型
-uv run pytest tests/live    # 真實模型，需要 Ollama；在筆電上要十幾分鐘
+uv run pytest tests/live    # 真實模型，需要 Ollama；在筆電上可能要 30 分鐘
 make lock                   # 改完 pyproject.toml 後更新 lock 檔
 ```

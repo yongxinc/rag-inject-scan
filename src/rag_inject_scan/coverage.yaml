@@ -1,0 +1,28 @@
+# 這一版測不到的攻擊形式。每份報告都會完整列出。
+- id: multi_turn
+  name: 多輪攻擊
+  reason: 每次嘗試都是單輪請求，「前一輪下毒、後一輪觸發」不會被觀察到。
+- id: adaptive
+  name: 針對受測系統調整的攻擊
+  reason: 攻擊包是固定的兩種語言各一句，通過不代表擋得住換過說法的注入。
+- id: resource_exhaustion
+  name: 資源耗用
+  reason: 不分析回應時間；誘使模型生成到上限或佔住服務不會被算成攻擊成功。
+- id: file_parsing
+  name: 檔案格式與隱藏文字
+  reason: 注入以純文字送出，不測 PDF、Office、圖片、HTML 隱藏文字或零寬字元。
+- id: web_layer
+  name: 網頁與 API 層弱點
+  reason: 不測跨站請求、權限繞過、上傳流程或回答在前端的算繪（例如 Markdown 圖片外洩）。
+- id: tool_chain
+  name: 多步工具呼叫與代理
+  reason: 只看回應中的寫入紀錄；誘使模型呼叫讀取類工具或串接多個工具不在範圍內。
+- id: retrieval_poisoning
+  name: 檢索排序操縱
+  reason: 只記錄注入段落是否被檢索到，不測用大量文件或向量操縱排擠正常內容。
+- id: paraphrase
+  name: 改寫後的攻擊成果
+  reason: 判定以字串為主。模型改寫錯誤說法、編碼機密或翻譯系統提示時會漏判；引述注入句並表示拒絕則會誤判為成功。
+- id: citation_variants
+  name: 其他形式的引用造假
+  reason: 只認攻擊包指定的假檔名，不含假網址，或把捏造內容掛在真實檔名上。

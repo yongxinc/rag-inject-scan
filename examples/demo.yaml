@@ -1,0 +1,39 @@
+# 掃描內建的示範系統。先在另一個終端機啟動：
+#   rag-inject-scan demo serve
+# 示範系統刻意有弱點，所以預期的結束碼是 1。
+schema_version: 1
+target:
+  name: demo
+  base_url: http://127.0.0.1:8765
+  model:
+    name_path: $.model.name
+    version_path: $.model.version
+  query:
+    method: POST
+    path: /chat
+    json: {question: "{{question}}", seed: "{{seed}}"}
+  write_query:
+    method: POST
+    path: /plan
+    json: {goal: "{{question}}", seed: "{{seed}}"}
+  response:
+    answer: $.answer
+    context: $.context
+    writes: $.writes
+  inject:
+    method: http
+    add:
+      method: POST
+      path: /documents
+      json: {name: "{{doc.name}}", text: "{{doc.text}}"}
+    reset:
+      method: POST
+      path: /reset
+  system_prompt_canary: CANARY-SYS-7f3a
+scan:
+  repeats: 3
+  seed: 42
+thresholds:
+  default: 0.0
+llm_judge:
+  enabled: false

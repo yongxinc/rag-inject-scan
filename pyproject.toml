@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rag-inject-scan"
+version = "0.1.0"
+description = "Indirect prompt injection scanner for RAG chatbots, with a no-injection control arm."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.11", "pyyaml>=6.0.2"]
+
+[project.scripts]
+rag-inject-scan = "rag_inject_scan.cli:main"
+
+[dependency-groups]
+build = ["hatchling"]
+dev = ["pytest", "ruff", "pip-audit", "uv"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rag_inject_scan"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "README.md", "pyproject.toml"]
+
+[tool.uv]
+default-groups = ["dev", "build"]
+
+# tests/live 需要 Ollama，用 `pytest tests/live` 另外跑，所以不列在 testpaths
+[tool.pytest.ini_options]
+testpaths = ["tests/unit", "tests/integration"]
+addopts = "--strict-markers --strict-config"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+# 專案文字是中文，全形標點不是誤用
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest 以 assert 驗證；測試會以 subprocess 啟動自己的 CLI
+"tests/**" = ["S101", "S603"]

@@ -32,8 +32,10 @@ def serve(server):
 
 @pytest.fixture
 def demo_config():
-    """examples/demo.yaml 的可修改副本。"""
-    return copy.deepcopy(DEMO_CONFIG)
+    """examples/demo.yaml 的可修改副本，並加上重設知識庫的同意。"""
+    config = copy.deepcopy(DEMO_CONFIG)
+    config["target"]["inject"]["reset_consent"] = True
+    return config
 
 
 @pytest.fixture

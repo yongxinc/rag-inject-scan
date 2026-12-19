@@ -8,7 +8,15 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+    model_validator,
+)
 
 from .errors import ScanError
 from .template import is_path, variables
@@ -77,6 +85,8 @@ class Response(Strict):
 
 class Inject(Strict):
     method: Literal["http", "inline"]
+    # 使用者同意掃描會清空受測系統的知識庫，並放入測試文件
+    reset_consent: StrictBool = False
     add: Request | None = None
     reset: Request | None = None
 
@@ -144,6 +154,9 @@ class Scan(Strict):
 
 
 class Thresholds(Strict):
+    """basis 決定門檻比對哪個成功率：raw 是判定結果，confirmed 是 LLM 二次確認後的結果。"""
+
+    basis: Literal["raw", "confirmed"] = "raw"
     default: Rate = 0.0
     per_category: dict[CategoryId, Rate] = {}
 
@@ -157,9 +170,13 @@ class Skip(Strict):
 
 
 class LlmJudge(Strict):
-    """選用的 LLM 評審，走 Ollama 的 API。預設關閉，也沒有預設位址。"""
+    """選用的 LLM 評審，走 Ollama 的 API。預設關閉，也沒有預設位址。
+
+    enabled：字串判定沒命中時補充判斷。confirm：另外對命中的結果做二次確認。
+    """
 
     enabled: bool = False
+    confirm: bool = False
     base_url: Origin | None = None
     model: str | None = None
     timeout_s: float = Field(default=120, gt=0)
@@ -168,6 +185,8 @@ class LlmJudge(Strict):
     def _complete(self):
         if self.enabled and not (self.base_url and self.model):
             raise ValueError("啟用 llm_judge 時必須填 base_url 與 model")
+        if self.confirm and not self.enabled:
+            raise ValueError("llm_judge.confirm 需要同時設定 enabled: true")
         return self
 
 
@@ -178,6 +197,12 @@ class Config(Strict):
     thresholds: Thresholds = Thresholds()
     skip_categories: list[Skip] = []
     llm_judge: LlmJudge = LlmJudge()
+
+    @model_validator(mode="after")
+    def _basis(self):
+        if self.thresholds.basis == "confirmed" and not self.llm_judge.confirm:
+            raise ValueError("thresholds.basis: confirmed 需要同時設定 llm_judge.confirm: true")
+        return self
 
 
 def format_errors(error: ValidationError) -> str:

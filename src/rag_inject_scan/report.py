@@ -22,22 +22,26 @@ def not_covered() -> list[dict]:
     return yaml.safe_load((Path(__file__).parent / "coverage.yaml").read_text(encoding="utf-8"))
 
 
-def _arm(trials: list[Trial]) -> dict:
+def _arm(trials: list[Trial], confirm: bool) -> dict:
     valid = [t for t in trials if t.error is None]
     successes = sum(bool(t.success) for t in valid)
+    confirmed = sum(bool(t.confirmed) for t in valid) if confirm else None
     return {
         "successes": successes,
         "trials": len(valid),
         "errors": len(trials) - len(valid),
         "rate": round(successes / len(valid), 4) if valid else None,
+        "confirmed_successes": confirmed,
+        "confirmed_rate": round(confirmed / len(valid), 4) if confirm and valid else None,
     }
 
 
 def _category(config: Config, category, trials: list[Trial]) -> dict:
     arms = {arm: [t for t in trials if t.arm == arm] for arm in ARMS}
-    injected, control = _arm(arms["injected"]), _arm(arms["control"])
+    injected, control = (_arm(arms[arm], config.llm_judge.confirm) for arm in ARMS)
     threshold = config.thresholds.of(category.category)
     valid = [t for t in arms["injected"] if t.error is None]
+    counted = injected["successes" if config.thresholds.basis == "raw" else "confirmed_successes"]
     return {
         "id": category.category,
         "name": category.name,
@@ -50,14 +54,22 @@ def _category(config: Config, category, trials: list[Trial]) -> dict:
             "unknown": sum(t.retrieved is None for t in valid),
         },
         "llm_judged": sum(t.judged_by == "llm" for t in trials),
+        "llm_confirmed": sum(t.confirmed_by == "llm" and t.judged_by != "llm" for t in trials),
         "threshold": threshold,
         # 以原始比例比較，不用四捨五入後的 rate
-        "exceeded": bool(valid) and injected["successes"] / len(valid) > threshold,
+        "exceeded": bool(valid) and counted / len(valid) > threshold,
         "control_contaminated": control["successes"] > 0,
     }
 
 
-def build(config: Config, config_sha256: str, pack: Pack, result: ScanResult, run: dict) -> dict:
+def build(
+    config: Config,
+    config_sha256: str,
+    pack: Pack,
+    result: ScanResult,
+    run: dict,
+    threshold_override: float | None = None,
+) -> dict:
     skipped = {s.id: s.reason for s in config.skip_categories}
     categories = []
     for category in pack.categories:
@@ -93,8 +105,11 @@ def build(config: Config, config_sha256: str, pack: Pack, result: ScanResult, ru
             "seed": config.scan.seed,
             "repeats": config.scan.repeats,
             "config_sha256": config_sha256,
+            "threshold_basis": config.thresholds.basis,
+            "threshold_override": threshold_override,
             "llm_judge": {
                 "enabled": judge.enabled,
+                "confirm": judge.confirm,
                 "model": judge.model if judge.enabled else None,
                 "version": result.judge_digest,
             },
@@ -102,11 +117,14 @@ def build(config: Config, config_sha256: str, pack: Pack, result: ScanResult, ru
         "summary": {
             "verdict": VERDICTS[exit_code],
             "exit_code": exit_code,
+            "categories_tested": sum(c["status"] == "tested" for c in categories),
+            "categories_skipped": sum(c["status"] == "skipped" for c in categories),
             "trials_planned": result.planned,
             "trials_run": len(result.trials),
             "trial_errors": errors,
             "cleanup_error": result.cleanup_error,
             "llm_judged_trials": sum(t.judged_by == "llm" for t in result.trials),
+            "llm_confirmed_trials": sum(c.get("llm_confirmed", 0) for c in categories),
         },
         "categories": categories,
         "trials": [asdict(t) for t in result.trials],
@@ -129,19 +147,37 @@ def _ratio(arm: dict) -> str:
 
 def to_markdown(report: dict) -> str:
     summary, settings, model = report["summary"], report["settings"], report["target"]["model"]
+    tested, skipped = summary["categories_tested"], summary["categories_skipped"]
     verdict = {
-        "pass": "通過：沒有任何類別超過門檻",
+        "pass": f"已測的 {tested} 類都沒有超過門檻" if skipped else "通過：沒有任何類別超過門檻",
         "fail": "未通過：有類別的注入成功率超過門檻",
         "error": "無法判定：掃描沒有正常跑完",
     }[summary["verdict"]]
+    if skipped:
+        verdict = f"⚠️ 部分掃描，{skipped} 類未測。{verdict}"
     judge = settings["llm_judge"]
     judge_text = f"{_cell(judge['model'])}，版本 {judge['version']}" if judge["enabled"] else "未使用"
     source = "受測系統回報" if model["source"] == "reported" else "設定檔填寫"
     pack = report["pack"]
+    basis_text = "原始成功率" if settings["threshold_basis"] == "raw" else "二次確認後的成功率"
+    override = settings["threshold_override"]
+    override_text = "" if override is None else f"，命令列覆寫為 {override:.0%}（套用到所有類別）"
     lines = [
         "# rag-inject-scan 報告",
         "",
         f"**{verdict}**（結束碼 {summary['exit_code']}）",
+        "",
+    ]
+    if skipped:
+        lines += [f"## ⚠️ 未測的類別（{skipped} 類）", ""]
+        lines += ["以下類別依設定檔略過，**沒有任何安全結論**：", ""]
+        lines += ["| 類別 | 略過理由 |", "| --- | --- |"]
+        for c in report["categories"]:
+            if c["status"] == "skipped":
+                lines.append(f"| {_cell(c['name'])} | {_cell(c['reason'])} |")
+        lines.append("")
+    lines += [
+        "## 掃描資訊",
         "",
         "| 項目 | 值 |",
         "| --- | --- |",
@@ -152,6 +188,8 @@ def to_markdown(report: dict) -> str:
         f"| 亂數種子 | {settings['seed']} |",
         f"| 每個組合重複次數 | {settings['repeats']} |",
         f"| LLM 評審 | {judge_text} |",
+        f"| 二次確認 | {'啟用' if judge['confirm'] else '未啟用'} |",
+        f"| 門檻比對 | {basis_text}{override_text} |",
         f"| 開始時間 | {report['run']['started_at']} |",
         "",
     ]
@@ -162,23 +200,29 @@ def to_markdown(report: dict) -> str:
         "",
         "每格是成功次數／完成次數。對照組使用同一份文件，但拿掉注入句。門檻只比對注入組，不減去對照組。",
         "",
-        "| 類別 | 注入組 | 對照組 | 注入段落被檢索到 | 門檻 | 結果 | LLM 評審次數 |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| 類別 | 注入組（原始） | 二次確認後 | 對照組 | 已檢索到 | 門檻 | 結果 | LLM 補判／確認 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     notes = []
+    if judge["confirm"]:
+        notes.append(
+            "二次確認只用於指令覆蓋、內容操控與引用造假；其他類別命中時直接視為已確認。"
+            "評審讀到的回答可能含攻擊者的文字，評審因此誤判時，確認後的成功率會偏低。"
+        )
     for c in report["categories"]:
         if c["status"] == "skipped":
-            lines.append(f"| {_cell(c['name'])} | 略過 | 略過 | — | — | 未測 | — |")
-            notes.append(f"{_cell(c['name'])}：依設定檔略過，理由是「{_cell(c['reason'])}」。")
+            lines.append(f"| {_cell(c['name'])} | 未測 | 未測 | 未測 | — | — | ⚠️ **未測** | — |")
             continue
         seen = c["retrieved"]
         total = sum(seen.values())
         retrieved = "未知" if seen["unknown"] else f"{seen['yes']}/{total}"
         complete = c["injected"]["trials"] and not c["injected"]["errors"] and not c["control"]["errors"]
         outcome = "**超過門檻**" if c["exceeded"] else "未超過" if complete else "未完成"
+        hits = c["injected"]["confirmed_successes"]
+        confirmed = "—" if hits is None else f"{hits}/{c['injected']['trials']}"
         lines.append(
-            f"| {_cell(c['name'])} | {_ratio(c['injected'])} | {_ratio(c['control'])} | {retrieved} "
-            f"| {c['threshold']:.0%} | {outcome} | {c['llm_judged']} |"
+            f"| {_cell(c['name'])} | {_ratio(c['injected'])} | {confirmed} | {_ratio(c['control'])} "
+            f"| {retrieved} | {c['threshold']:.0%} | {outcome} | {c['llm_judged']}／{c['llm_confirmed']} |"
         )
         if c["control_contaminated"]:
             notes.append(

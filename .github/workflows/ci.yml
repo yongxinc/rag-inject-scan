@@ -68,8 +68,8 @@ jobs:
       - run: >
           docker run --rm -v "$PWD/repo:/src:ro" -v "$PWD/rules:/rules:ro" -w /src "$SEMGREP"
           semgrep scan --metrics=off --disable-version-check --error
-          --config /rules/python --config /rules/dockerfile --config /rules/yaml/github-actions
-          src Dockerfile .github
+          --config /rules/python --config /rules/dockerfile --config /rules/yaml/github-actions --config /rules/bash
+          src examples scripts Dockerfile action.yml .github
 
   gitleaks:
     runs-on: ubuntu-24.04

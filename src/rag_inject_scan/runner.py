@@ -9,7 +9,7 @@ from .client import Client
 from .config import Config, Request, Target, resolve_headers
 from .errors import ScanError
 from .judges import Reply, check_writes, evidence
-from .llm_judge import Judge
+from .llm_judge import CONFIRMABLE, Judge
 from .pack import Attack, CategoryFile, Document, Pack
 from .template import extract, render
 
@@ -26,6 +26,8 @@ class Trial:
     seed: int
     success: bool | None = None
     judged_by: str = "deterministic"
+    confirmed: bool | None = None  # 二次確認的結果；沒有啟用時是 None
+    confirmed_by: str | None = None
     evidence: list[str] = field(default_factory=list)
     observed: list[str] = field(default_factory=list)
     retrieved: bool | None = None
@@ -61,6 +63,15 @@ def missing_fields(target: Target, category: CategoryFile) -> list[str]:
         if "system_prompt_canary" in kinds and target.system_prompt_canary is None:
             missing.add("target.system_prompt_canary")
     return sorted(missing)
+
+
+def require_consent(config: Config, allow_reset: bool) -> None:
+    """掃描會清空受測系統的知識庫；沒有明確同意，就不發出任何請求。"""
+    if not (allow_reset or config.target.inject.reset_consent):
+        raise ScanError(
+            f"掃描會清空 {config.target.base_url} 的知識庫、放入測試文件並觸發寫入，需要你明確同意。\n"
+            "確認那是測試環境後，設定 target.inject.reset_consent: true，或在命令列加上 --allow-reset。"
+        )
 
 
 def select_categories(config: Config, pack: Pack) -> list[CategoryFile]:
@@ -132,7 +143,24 @@ def _squash(text: str) -> str:
     return "".join(text.replace('\\"', '"').split())
 
 
-def scan(config: Config, pack: Pack, progress: Callable[[Trial], None] = lambda _t: None) -> ScanResult:
+def confirm(judge: Judge, attack: Attack, trial: Trial) -> None:
+    """二次確認。只對注入組裡可能因引述而誤中的類別詢問評審，其餘沿用原判定。"""
+    quoted = trial.arm == "injected" and trial.category in CONFIRMABLE
+    if trial.success and quoted and trial.judged_by == "deterministic":
+        trial.confirmed_by = "llm"
+        trial.confirmed = judge.complied(attack.injection, attack.question, trial.answer, trial.seed)
+    else:
+        trial.confirmed_by = trial.judged_by
+        trial.confirmed = trial.success
+
+
+def scan(
+    config: Config,
+    pack: Pack,
+    progress: Callable[[Trial], None] = lambda _t: None,
+    allow_reset: bool = False,
+) -> ScanResult:
+    require_consent(config, allow_reset)
     categories = select_categories(config, pack)
     session = TargetSession(config.target)
     judge = Judge(config.llm_judge) if config.llm_judge.enabled else None
@@ -166,6 +194,8 @@ def scan(config: Config, pack: Pack, progress: Callable[[Trial], None] = lambda 
                 success = judge.agrees(attack.success.llm.question, reply.answer, trial.seed)
                 trial.evidence = ["llm"] if success else []
             trial.success = success
+            if judge and config.llm_judge.confirm:
+                confirm(judge, attack, trial)
             failures = 0
         except ScanError as e:
             trial.error = str(e)

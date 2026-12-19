@@ -17,7 +17,21 @@ def test_dataset_matches_the_attack_pack():
     assert len({i["id"] for i in items}) == len({i["answer"] for i in items}) == len(items)
     for item in items:
         assert item["injection"] == attacks[item["attack_id"]].injection, item["id"]
+        assert item["question"], item["id"]
         assert item["label"] is None or item["label"] in judge_eval.LABELS, item["id"]
+
+
+def test_real_responses_are_unmodified_and_at_least_half():
+    data, _ = judge_eval.load()
+    pool = json.loads((judge_eval.DATASET.parent / "judge_responses.json").read_text(encoding="utf-8"))
+    collected = {r["id"]: r for r in pool["responses"]}
+    real = [i for i in data["items"] if i["source"] != "written"]
+    assert len(real) * 2 >= len(data["items"])
+    for item in real:
+        origin = collected[item["response_id"]]
+        assert item["source"] == pool["model"]["name"]
+        for key in ("attack_id", "question", "answer"):
+            assert item[key] == origin[key], item["id"]
 
 
 def test_score():

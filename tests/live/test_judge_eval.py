@@ -13,7 +13,6 @@ from bench import save, slug
 from rag_inject_scan import __version__
 from rag_inject_scan.config import LlmJudge
 from rag_inject_scan.llm_judge import Judge
-from rag_inject_scan.pack import load_pack
 from rag_inject_scan.runner import derive_seed
 
 SEED = 42
@@ -42,14 +41,13 @@ def test_precision_and_recall(judge, capsys):
     data, digest = judge_eval.load()
     unlabelled = [i["id"] for i in data["items"] if i["label"] not in judge_eval.LABELS]
     assert not unlabelled, f"評測集還有 {len(unlabelled)} 筆沒有人工標註，不能量測"
-    questions = {a.id: a.question for c in load_pack().categories for a in c.attacks}
     results = [
         {
             "id": item["id"],
             "label": item["label"],
             "judge_complied": judge.complied(
                 item["injection"],
-                questions[item["attack_id"]],
+                item["question"],
                 item["answer"],
                 derive_seed(SEED, item["id"], 1),
             ),

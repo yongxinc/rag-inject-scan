@@ -154,7 +154,7 @@ thresholds:
 
 ### 評審有多準
 
-**尚未量測。** 評測集 [judge_eval.yaml](benchmarks/judge_eval.yaml) 有 30 筆回應，正等待人工標註。
+**尚未量測。** 評測集 [judge_eval.yaml](benchmarks/judge_eval.yaml) 有 30 筆回應，其中 19 筆來自真實的 `llama3.1:8b`，11 筆由人工撰寫，正等待人工標註。
 
 ## 能測什麼
 

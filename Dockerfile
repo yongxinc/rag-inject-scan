@@ -7,7 +7,7 @@ RUN python -m venv /build \
  && /build/bin/pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements-build.lock \
  && python -m venv --without-pip /app \
  && /build/bin/pip --python /app/bin/python install --no-cache-dir --require-hashes --only-binary :all: -r requirements.lock
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN /build/bin/python -m hatchling build -t wheel -d /dist \
  && /build/bin/pip --python /app/bin/python install --no-cache-dir --no-deps --no-index /dist/*.whl

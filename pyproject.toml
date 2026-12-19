@@ -7,6 +7,8 @@ name = "rag-inject-scan"
 version = "0.2.0"
 description = "Indirect prompt injection scanner for RAG chatbots, with a no-injection control arm."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = ["pydantic>=2.11", "pyyaml>=6.0.2"]
 
@@ -21,7 +23,7 @@ dev = ["pytest", "ruff", "pip-audit", "uv"]
 packages = ["src/rag_inject_scan"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "README.md", "pyproject.toml"]
+include = ["src", "README.md", "LICENSE", "pyproject.toml"]
 
 [tool.uv]
 default-groups = ["dev", "build"]

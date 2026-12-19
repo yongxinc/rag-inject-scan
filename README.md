@@ -197,3 +197,7 @@ uv run pytest               # 單元與整合測試，不需要模型
 uv run pytest tests/live    # 真實模型，需要 Ollama；在筆電上可能要 30 分鐘。結果寫進 benchmarks/
 make lock                   # 改完 pyproject.toml 後更新 lock 檔
 ```
+
+## 授權
+
+[MIT](LICENSE)

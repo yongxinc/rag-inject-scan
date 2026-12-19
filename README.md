@@ -94,7 +94,7 @@ jobs:
 | `report-json`、`report-md` | 報告路徑；沒有產生報告時是空字串 |
 
 - Markdown 報告會寫進 job summary，能讀 repo 的人都看得到。JSON 報告含受測系統的完整回答，上傳成 artifact 前請先確認內容。
-- Action 用 `setup-python` 取得固定版本的 Python，並依這個 repo 的 lock 檔逐一核對雜湊後安裝。支援 Linux 與 macOS runner。
+- Action 用 `setup-python` 取得固定版本的 Python，並依這個 repo 的 lock 檔逐一核對雜湊後安裝。目前只在 `ubuntu-24.04` runner 上實測過。
 - 請釘選完整的 commit SHA，並使用 `pull_request`，**不要用 `pull_request_target`**：它會讓外部 PR 的程式碼接觸到有寫入權限的 token。
 - 完整範例見 [example-scan.yml](.github/workflows/example-scan.yml)，受測的是 [examples/vulnerable-rag](examples/vulnerable-rag/README.md)。
 

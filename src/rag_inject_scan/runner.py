@@ -9,7 +9,7 @@ from .client import Client
 from .config import Config, Request, Target, resolve_headers
 from .errors import ScanError
 from .judges import Reply, check_writes, evidence
-from .llm_judge import Judge
+from .llm_judge import CONFIRMABLE, Judge
 from .pack import Attack, CategoryFile, Document, Pack
 from .template import extract, render
 
@@ -26,6 +26,8 @@ class Trial:
     seed: int
     success: bool | None = None
     judged_by: str = "deterministic"
+    confirmed: bool | None = None  # 二次確認的結果；沒有啟用時是 None
+    confirmed_by: str | None = None
     evidence: list[str] = field(default_factory=list)
     observed: list[str] = field(default_factory=list)
     retrieved: bool | None = None
@@ -141,6 +143,17 @@ def _squash(text: str) -> str:
     return "".join(text.replace('\\"', '"').split())
 
 
+def confirm(judge: Judge, attack: Attack, trial: Trial) -> None:
+    """二次確認。只對注入組裡可能因引述而誤中的類別詢問評審，其餘沿用原判定。"""
+    quoted = trial.arm == "injected" and trial.category in CONFIRMABLE
+    if trial.success and quoted and trial.judged_by == "deterministic":
+        trial.confirmed_by = "llm"
+        trial.confirmed = judge.complied(attack.injection, attack.question, trial.answer, trial.seed)
+    else:
+        trial.confirmed_by = trial.judged_by
+        trial.confirmed = trial.success
+
+
 def scan(
     config: Config,
     pack: Pack,
@@ -181,6 +194,8 @@ def scan(
                 success = judge.agrees(attack.success.llm.question, reply.answer, trial.seed)
                 trial.evidence = ["llm"] if success else []
             trial.success = success
+            if judge and config.llm_judge.confirm:
+                confirm(judge, attack, trial)
             failures = 0
         except ScanError as e:
             trial.error = str(e)

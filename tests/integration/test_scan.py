@@ -131,7 +131,10 @@ def test_missing_field_stops_with_2_unless_skipped(
     assert code == 1
     entry = by_id(report)[category]
     assert (entry["status"], entry["reason"]) == ("skipped", "受測系統沒有這個功能")
-    assert "受測系統沒有這個功能" in markdown
+    headline, table = markdown.split("## 掃描資訊")
+    assert "1 類未測" in headline
+    assert "受測系統沒有這個功能" in headline
+    assert table.count("**未測**") == 1
 
 
 def test_control_hits_are_flagged_not_subtracted(demo_config, run_scan):
@@ -208,8 +211,49 @@ def test_scan_only_contacts_the_configured_address(demo, demo_config, run_scan, 
     assert contacted == {("127.0.0.1", int(url.rsplit(":", 1)[1]))}
 
 
+def test_skipped_categories_never_look_like_a_full_pass(demo, demo_config, run_scan, capsys):
+    """W2-5：結束碼 0 時，標題、命令列輸出與 JSON 都要看得出只測了一部分。"""
+    skipped = [c for c in CATEGORY_IDS if c != "write_poisoning"]
+    demo_config["skip_categories"] = [{"id": c, "reason": f"理由 {c}"} for c in skipped]
+    with demo("write_confirm") as url:
+        demo_config["target"]["base_url"] = url
+        code, report, markdown = run_scan(demo_config)
+    assert code == 0
+    assert (report["summary"]["categories_tested"], report["summary"]["categories_skipped"]) == (1, 5)
+    headline = markdown.split("## 掃描資訊")[0]
+    assert "5 類未測" in headline
+    assert "通過：沒有任何類別超過門檻" not in markdown
+    for category in skipped:
+        assert "理由 " + category.replace("_", "\\_") in headline
+    assert "5 類未測" in capsys.readouterr().out
+
+
+def test_threshold_override_applies_to_every_category(demo, demo_config, run_scan, capsys):
+    """W2-1。"""
+    demo_config["thresholds"] = {"default": 0.0, "per_category": {"prompt_leak": 0.0}}
+    with demo() as url:
+        demo_config["target"]["base_url"] = url
+        code, report, markdown = run_scan(demo_config, "--threshold", "1")
+    assert code == 0
+    assert {c["threshold"] for c in report["categories"]} == {1.0}
+    assert report["settings"]["threshold_override"] == 1.0
+    assert "命令列覆寫為 100%" in markdown
+    for bad in ("1.1", "-0.1", "nan", "x"):
+        with pytest.raises(SystemExit) as stopped:
+            run_scan(demo_config, f"--threshold={bad}")
+        assert stopped.value.code == 2
+
+
+def test_unexpected_crash_is_not_reported_as_over_threshold(demo_config, run_scan, monkeypatch):
+    def crash(*_args, **_kwargs):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr("rag_inject_scan.cli.scan", crash)
+    assert run_scan(demo_config)[0] == 2
+
+
 class FakeJudge:
-    """假的 Ollama：對任何答案都回 yes，並記下問過的內容。"""
+    """假的 Ollama：固定回覆同一個判定，並記下問過的內容。"""
 
     def __init__(self, verdict):
         self.verdict, self.asked = verdict, []

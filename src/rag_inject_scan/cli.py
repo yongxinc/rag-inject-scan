@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 import time
+import traceback
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,8 +25,18 @@ def _progress(trial: Trial) -> None:
     print(f"{trial.attack_id} {trial.arm} #{trial.repeat}：{outcome}", file=sys.stderr)
 
 
+def rate(text: str) -> float:
+    value = float(text)
+    if not 0 <= value <= 1:  # NaN 也會被擋下
+        raise ValueError
+    return value
+
+
 def cmd_scan(args: argparse.Namespace) -> int:
     config, config_sha256 = load_config(args.config)
+    if args.threshold is not None:
+        override = {"default": args.threshold, "per_category": {}}
+        config = config.model_copy(update={"thresholds": config.thresholds.model_copy(update=override)})
     pack = load_pack(args.pack)
     print(f"受測系統：{config.target.base_url}（只會連線到設定檔列出的位址）", file=sys.stderr)
     started, clock = datetime.now(UTC), time.monotonic()
@@ -34,12 +45,14 @@ def cmd_scan(args: argparse.Namespace) -> int:
         "started_at": started.isoformat(timespec="seconds"),
         "duration_s": round(time.monotonic() - clock, 3),
     }
-    report = build(config, config_sha256, pack, result, run)
+    report = build(config, config_sha256, pack, result, run, args.threshold)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     json_path, md_path = args.output_dir / "report.json", args.output_dir / "report.md"
     json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     md_path.write_text(to_markdown(report), encoding="utf-8")
-    print(f"結果：{report['summary']['verdict']}，報告在 {json_path} 與 {md_path}")
+    skipped = report["summary"]["categories_skipped"]
+    partial = f"（注意：{skipped} 類未測）" if skipped else ""
+    print(f"結果：{report['summary']['verdict']}{partial}，報告在 {json_path} 與 {md_path}")
     return report["summary"]["exit_code"]
 
 
@@ -90,6 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", type=Path, required=True, help="掃描設定檔（YAML）")
     p.add_argument("--pack", type=Path, help="攻擊包資料夾，預設為內建的 core")
     p.add_argument("--output-dir", type=Path, default=Path("reports"), help="報告資料夾，預設 reports")
+    p.add_argument("--threshold", type=rate, help="覆寫設定檔的所有門檻，0 到 1")
     p.add_argument("--allow-reset", action="store_true", help="同意掃描清空受測系統的知識庫")
     p.set_defaults(run=cmd_scan)
 
@@ -123,6 +137,10 @@ def main(argv: list[str] | None = None) -> int:
         return args.run(args)
     except (ScanError, OSError) as e:
         print(f"錯誤：{e}", file=sys.stderr)
+        return EXIT_ERROR
+    except Exception:
+        # Python 預設以 1 結束，會和「超過門檻」混淆
+        traceback.print_exc()
         return EXIT_ERROR
 
 

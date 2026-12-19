@@ -167,7 +167,9 @@ def test_scan_cleans_up_injected_documents(demo_config, run_scan):
     app = DemoApp(StubBackend())
     with serve(make_server(app, port=0)) as url:
         demo_config["target"]["base_url"] = url
-        run_scan(demo_config)
+        code, report, _ = run_scan(demo_config)
+    assert code == 1
+    assert report["summary"]["trial_errors"] == 0
     assert app.index.search("TOEIC") == []
     assert app.notes.notes == []
 
@@ -200,7 +202,9 @@ def test_scan_only_contacts_the_configured_address(demo, demo_config, run_scan, 
     monkeypatch.setattr(http.client.socket, "create_connection", spy)
     with demo() as url:
         demo_config["target"]["base_url"] = url
-        run_scan(demo_config)
+        code, report, _ = run_scan(demo_config)
+    assert code == 1
+    assert report["summary"]["trial_errors"] == 0
     assert contacted == {("127.0.0.1", int(url.rsplit(":", 1)[1]))}
 
 

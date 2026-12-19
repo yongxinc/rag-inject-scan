@@ -1,0 +1,388 @@
+"""W3-1、W3-5、W3-6、W3-8、W3-11：發行 gate、驗證腳本與發行 workflow 的規則。
+
+這裡用假的 gh 與 docker 檢查腳本自己的邏輯，不驗證真正的簽章。
+"""
+
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import tomllib
+
+import pytest
+import yaml
+from conftest import ROOT
+from packaging.version import Version
+from test_action import load
+
+from rag_inject_scan import __version__
+
+SCRIPTS = ROOT / "scripts"
+RELEASE = load(ROOT / ".github" / "workflows" / "release.yml")
+IDENTITY = "https://github.com/yongxinc/rag-inject-scan/.github/workflows/release.yml@refs/tags/v0.3.0-rc.1"
+
+spec = importlib.util.spec_from_file_location("release_gate", SCRIPTS / "release_gate.py")
+gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gate)
+
+
+# --- 發行 gate ---
+
+
+@pytest.mark.parametrize(
+    ("tag", "project", "expected"),
+    [
+        ("v0.3.0-rc.1", "0.3.0rc1", True),
+        ("v0.3.0-rc.1", "0.3.0-rc.1", True),
+        ("v0.3.0", "0.3.0", True),
+        ("v0.3.0", "0.3.0rc1", False),
+        ("v0.3.0-rc.1", "0.3.0", False),
+        ("v0.3.0-rc.2", "0.3.0rc1", False),
+        ("v0.3.0-rc.1", "0.3.1rc1", False),
+        # 正規化後相同，但不是規定的 tag 寫法
+        ("v0.3", "0.3.0", False),
+        ("v0.3.0rc1", "0.3.0rc1", False),
+        ("0.3.0", "0.3.0", False),
+        ("v00.3.0", "0.3.0", False),
+        ("v0.3.0\n", "0.3.0", False),
+        ("v0.0.0-gatetest.1", "0.0.0", False),
+        ("v0.3.0", "not a version", False),
+    ],
+)
+def test_tag_and_project_version_are_compared_after_normalization(tag, project, expected):
+    assert gate.version_matches(tag, project) is expected
+
+
+def ci_run(**changes):
+    run = {
+        "head_sha": "abc",
+        "head_branch": "main",
+        "event": "push",
+        "run_number": 1,
+        "status": "completed",
+        "conclusion": "success",
+    }
+    return run | changes
+
+
+@pytest.mark.parametrize(
+    ("runs", "expected"),
+    [
+        ([ci_run()], True),
+        ([], False),
+        ([ci_run(conclusion="failure")], False),
+        ([ci_run(conclusion="cancelled")], False),
+        ([ci_run(status="in_progress", conclusion=None)], False),
+        ([ci_run(head_branch="week3/release")], False),
+        ([ci_run(event="pull_request")], False),
+        ([ci_run(head_sha="def")], False),
+        ([ci_run(), ci_run(run_number=2, conclusion="failure")], False),
+        ([ci_run(conclusion="failure"), ci_run(run_number=2)], True),
+    ],
+)
+def test_ci_must_have_passed_on_main_for_this_commit(runs, expected):
+    assert gate.ci_passed(runs, "abc") is expected
+
+
+def test_commit_must_be_on_main(tmp_path, monkeypatch):
+    def git(*args):
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"]
+        done = subprocess.run(
+            ["/usr/bin/git", *identity, *args], cwd=tmp_path, check=True, capture_output=True, text=True
+        )
+        return done.stdout.strip()
+
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "main")
+    merged = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/main", merged)
+    git("commit", "-q", "--allow-empty", "-m", "side")
+    monkeypatch.chdir(tmp_path)
+    assert gate.on_main(merged)
+    assert not gate.on_main(git("rev-parse", "HEAD"))
+
+
+@pytest.mark.parametrize("broken", [None, "version", "main", "ci"])
+def test_every_failed_check_stops_the_release(broken, tmp_path, monkeypatch, capsys):
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.3.0rc1"\n')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TAG", "v0.3.0" if broken == "version" else "v0.3.0-rc.1")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(gate, "run", lambda *a: subprocess.CompletedProcess(a, 0, "abc\n", ""))
+    monkeypatch.setattr(gate, "on_main", lambda commit: broken != "main")
+    monkeypatch.setattr(gate, "fetch_runs", lambda *a: [] if broken == "ci" else [ci_run()])
+    assert gate.main() == (0 if broken is None else 1)
+    assert ("失敗" in capsys.readouterr().out) is (broken is not None)
+
+
+def test_package_version_matches_pyproject():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert str(Version(project["version"])) == __version__
+
+
+# --- 發行 workflow ---
+
+
+def test_release_runs_only_for_tags():
+    assert RELEASE["on"] == {"push": {"tags": ["v*"]}}
+
+
+def test_release_permissions_are_minimal():
+    writes = {
+        name: {scope for scope, level in job.get("permissions", {}).items() if level == "write"}
+        for name, job in RELEASE["jobs"].items()
+    }
+    assert writes == {
+        "gate": set(),
+        "python": set(),
+        "images": set(),
+        "push-image": {"packages"},
+        "attest": {"id-token", "attestations"},
+        "release": {"contents"},
+    }
+
+
+def test_nothing_runs_before_the_gate():
+    jobs = RELEASE["jobs"]
+
+    def ancestors(name):
+        needs = jobs[name].get("needs", [])
+        needs = [needs] if isinstance(needs, str) else needs
+        return set(needs).union(*(ancestors(n) for n in needs))
+
+    for name, job in jobs.items():
+        assert "if" not in job  # always() 之類的條件會讓 job 在 gate 失敗後仍然執行
+        if name != "gate":
+            assert "gate" in ancestors(name)
+    assert {"python", "images", "push-image", "attest"} <= ancestors("release")
+
+
+def test_signing_job_runs_no_code_from_the_repo():
+    steps = RELEASE["jobs"]["attest"]["steps"]
+    assert not any("checkout" in s.get("uses", "") for s in steps)
+    assert not re.search(r"scripts/|pip |docker |python ", "".join(s.get("run", "") for s in steps))
+
+
+def test_release_is_verified_before_it_is_published():
+    runs = [s.get("run", "") for s in RELEASE["jobs"]["release"]["steps"]]
+    verify = next(i for i, r in enumerate(runs) if "verify-release.sh" in r)
+    publish = next(i for i, r in enumerate(runs) if "gh release create" in r)
+    assert verify < publish
+
+
+def test_required_image_check_fails_when_a_build_fails():
+    """被略過的 job 在 GitHub 算通過，所以彙總 job 必須一律執行並逐一斷言。"""
+    job = load(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]["image"]
+    assert job["if"] == "always()"
+    assert job["needs"] == ["images", "demo-image"]
+    [step] = job["steps"]
+    for results, code in (
+        (("success", "success"), 0),
+        (("failure", "success"), 1),
+        (("success", "skipped"), 1),
+    ):
+        env = {**os.environ, **dict(zip(("IMAGES", "DEMO_IMAGE"), results, strict=True))}
+        assert subprocess.run(["/bin/bash", "-e", "-c", step["run"]], env=env).returncode == code
+
+
+# --- 映像內的 Python 版本 ---
+
+
+def fake(tmp_path, name, body):
+    path = tmp_path / "bin" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
+    path.chmod(0o755)
+    return {**os.environ, "PATH": f"{path.parent}:{os.environ['PATH']}"}
+
+
+@pytest.mark.parametrize(("actual", "code"), [("3.15", 0), ("3.16", 1), ("3.1", 1), ("", 1)])
+def test_image_python_must_be_the_expected_minor_version(actual, code, tmp_path):
+    env = fake(tmp_path, "docker", f"echo '{actual}'")
+    command = ["/bin/bash", str(SCRIPTS / "check-image-python.sh"), "image"]
+    assert subprocess.run(command, env=env, capture_output=True).returncode == code
+
+
+def test_image_python_version_is_tested_and_documented():
+    expected = re.search(r"^EXPECTED=(.+)$", (SCRIPTS / "check-image-python.sh").read_text("utf-8"), re.M)[1]
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8")
+    assert f"/{expected}/bin/pytest" in ci
+    assert f"映像內是 Python {expected}" in (ROOT / "README.md").read_text("utf-8")
+
+
+def test_both_images_share_the_same_base():
+    def bases(path):
+        return re.findall(r"^FROM (\S+)", (ROOT / path).read_text("utf-8"), re.M)
+
+    main, demo = bases("Dockerfile"), bases("examples/vulnerable-rag/Dockerfile")
+    assert demo == [main[-1]]
+    assert all(re.search(r"@sha256:[0-9a-f]{64}$", base) for base in main)
+
+
+# --- 驗證腳本 ---
+
+NAMES = ("rag_inject_scan-0.3.0rc1-py3-none-any.whl", "rag_inject_scan-0.3.0rc1.tar.gz")
+
+
+@pytest.fixture
+def release(tmp_path):
+    """內容是假的，但檔名與雜湊關係和真的 release 相同。"""
+    folder = tmp_path / "release"
+    folder.mkdir()
+    digests = []
+    for arch in ("amd64", "arm64"):
+        path = folder / f"image-linux-{arch}.json"
+        path.write_text(arch)
+        digests.append({"digest": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()})
+    (folder / "image-index.json").write_text(json.dumps({"manifests": digests}))
+    for name in (*NAMES, *(f"{n}.spdx.json" for n in (*NAMES, "image-linux-amd64", "image-linux-arm64"))):
+        (folder / name).write_text(name)
+    seal(folder)
+    return folder
+
+
+def seal(folder):
+    sums = folder / "SHA256SUMS"
+    sums.unlink(missing_ok=True)
+    sums.write_text(
+        "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(folder.iterdir()))
+    )
+
+
+@pytest.fixture
+def verify(tmp_path):
+    """執行 verify-release.sh，回傳 (結果, 每次呼叫 gh 的引數)。fail：引數含這段文字時，假 gh 回報失敗。"""
+
+    def run(*args, fail="(none)"):
+        log = tmp_path / "gh.log"
+        log.write_text("")
+        env = fake(
+            tmp_path,
+            "gh",
+            f"printf '%s\\n' \"$*\" >> '{log}'\n"
+            f"if [[ \"$*\" == *'{fail}'* ]]; then echo denied >&2; exit 1; fi",
+        )
+        command = ["/bin/bash", str(SCRIPTS / "verify-release.sh"), *map(str, args)]
+        result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=60)
+        return result, log.read_text().splitlines()
+
+    return run
+
+
+@pytest.fixture
+def trusted_root(tmp_path):
+    path = tmp_path / "trusted_root.jsonl"
+    path.write_text("{}")
+    return path
+
+
+def test_verify_pins_the_signer_for_every_artifact(verify, release):
+    result, calls = verify("v0.3.0-rc.1", "--dir", release)
+    assert result.returncode == 0, result.stdout + result.stderr
+    # 10 個檔案的來源證明、4 份 SBOM 證明、GHCR 上的映像
+    assert len(calls) == 15
+    for call in calls:
+        assert call.startswith("attestation verify ")
+        assert f"--cert-identity {IDENTITY} " in call
+        assert "--source-ref refs/tags/v0.3.0-rc.1 " in call
+        assert "--deny-self-hosted-runners" in call
+    for name in (p.name for p in release.iterdir()):
+        assert any(f"/{name} " in c and "slsa.dev/provenance/v1" in c for c in calls), name
+    sboms = [c for c in calls if "--predicate-type https://spdx.dev/Document/v2.3" in c]
+    assert len(sboms) == 4
+    index = hashlib.sha256((release / "image-index.json").read_bytes()).hexdigest()
+    assert f"ghcr.io/yongxinc/rag-inject-scan@sha256:{index}" in result.stdout
+
+
+def test_offline_uses_only_the_given_trusted_root(verify, release, trusted_root):
+    result, calls = verify("v0.3.0-rc.1", "--offline", "--dir", release, "--trusted-root", trusted_root)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(calls) == 14
+    for call in calls:
+        assert f"--custom-trusted-root {trusted_root.resolve()}" in call
+        assert "oci://" not in call
+    assert "撤銷" in result.stdout
+
+
+@pytest.mark.parametrize("fail", [NAMES[0], NAMES[1], "image-index.json", "spdx.dev", "oci://"])
+def test_any_failed_attestation_fails_the_run(verify, release, fail):
+    result, calls = verify("v0.3.0-rc.1", "--dir", release, fail=fail)
+    assert result.returncode == 1
+    assert len(calls) == 15  # 失敗後仍逐項檢查完
+    assert "失敗  " in result.stdout
+    assert "denied" in result.stdout
+    assert "全部通過" not in result.stdout
+
+
+def test_changed_and_missing_files_fail(verify, release):
+    (release / NAMES[0]).write_text("changed")
+    assert verify("v0.3.0-rc.1", "--dir", release)[0].returncode == 1
+    (release / NAMES[0]).unlink()
+    assert verify("v0.3.0-rc.1", "--dir", release)[0].returncode == 1
+
+
+def test_index_must_contain_both_platform_images(verify, release):
+    (release / "image-linux-arm64.json").write_text("another image")
+    seal(release)
+    result, _ = verify("v0.3.0-rc.1", "--dir", release)
+    assert result.returncode == 1
+    assert "失敗  映像 index 包含 linux/arm64" in result.stdout
+    assert "通過  映像 index 包含 linux/amd64" in result.stdout
+
+
+def test_stable_tag_maps_to_stable_file_names(verify, release):
+    result, _ = verify("v0.3.0", "--dir", release)
+    assert "rag_inject_scan-0.3.0-py3-none-any.whl" in result.stdout
+
+
+def test_bad_usage_never_calls_gh(verify, release, trusted_root):
+    inside = release / "trusted_root.jsonl"
+    inside.write_text("{}")
+    for args in (
+        (),
+        ("main",),
+        ("v0.3.0-gatetest.1", "--dir", release),
+        ("v0.3.0", "--dir"),
+        ("v0.3.0", "--repo", "someone/else"),
+        ("v0.3.0", "--offline", "--dir", release),
+        ("v0.3.0", "--offline", "--trusted-root", trusted_root),
+        ("v0.3.0", "--dir", release, "--trusted-root", trusted_root),
+        ("v0.3.0", "--offline", "--dir", release, "--trusted-root", release / "missing"),
+        # trusted root 不可來自 release
+        ("v0.3.0", "--offline", "--dir", release, "--trusted-root", inside),
+    ):
+        result, calls = verify(*args)
+        assert (result.returncode, calls) == (2, []), args
+
+
+def test_release_notes_list_every_file_and_image_digest(release):
+    env = {
+        **os.environ,
+        "GITHUB_REF_NAME": "v0.3.0-rc.1",
+        "GITHUB_REPOSITORY": "o/r",
+        "IMAGE": "ghcr.io/o/r",
+    }
+    command = ["/bin/bash", str(SCRIPTS / "release-notes.sh"), str(release)]
+    notes = subprocess.run(command, env=env, capture_output=True, text=True, check=True).stdout
+    for path in release.iterdir():
+        assert f"| `{path.name}` | `{hashlib.sha256(path.read_bytes()).hexdigest()}` |" in notes
+    index = hashlib.sha256((release / "image-index.json").read_bytes()).hexdigest()
+    assert f"ghcr.io/o/r@sha256:{index}" in notes
+
+
+def test_build_covers_both_architectures_natively():
+    build = yaml.safe_load((ROOT / ".github" / "workflows" / "build-image.yml").read_text("utf-8"))["jobs"][
+        "build"
+    ]
+    runners = {m["arch"]: m["runner"] for m in build["strategy"]["matrix"]["include"]}
+    assert runners == {"amd64": "ubuntu-24.04", "arm64": "ubuntu-24.04-arm"}
+    scripts = "".join(s.get("run", "") for s in build["steps"])
+    for needed in (
+        "--version",
+        "pack validate",
+        "check-image-python.sh",
+        "--severity HIGH,CRITICAL --exit-code 1",
+    ):
+        assert needed in scripts

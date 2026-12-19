@@ -701,7 +701,7 @@ wheels = [
 
 [[package]]
 name = "rag-inject-scan"
-version = "0.2.0"
+version = "0.3.0rc1"
 source = { editable = "." }
 default-groups = ["build", "dev"]
 dependencies = [

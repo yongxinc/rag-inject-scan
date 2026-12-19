@@ -1,0 +1,52 @@
+name: rag-inject-scan
+description: 對你自己的 RAG 聊天機器人發動間接提示注入攻擊，成功率超過門檻就失敗。只可用於你有權測試的系統。
+
+inputs:
+  config:
+    description: 掃描設定檔的路徑。裡面必須有 target.inject.reset_consent 設為 true，表示同意清空受測系統的知識庫。
+    required: true
+  threshold:
+    description: 選填，0 到 1。覆寫設定檔裡所有類別的門檻。
+    required: false
+    default: ""
+  output-dir:
+    description: 報告資料夾。
+    required: false
+    default: rag-inject-scan-report
+
+outputs:
+  verdict:
+    description: pass、fail 或 error。有類別被略過時，pass 只代表已測的類別。
+    value: ${{ steps.scan.outputs.verdict }}
+  exit-code:
+    description: 0 沒有超過門檻，1 超過門檻，2 設定錯誤或掃描沒有跑完。
+    value: ${{ steps.scan.outputs.exit-code }}
+  report-json:
+    description: JSON 報告的路徑；沒有產生報告時是空字串。
+    value: ${{ steps.scan.outputs.report-json }}
+  report-md:
+    description: Markdown 報告的路徑；沒有產生報告時是空字串。
+    value: ${{ steps.scan.outputs.report-md }}
+
+runs:
+  using: composite
+  steps:
+    - id: python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.13.18"
+        # 不改動呼叫端後續步驟使用的 Python
+        update-environment: false
+    - id: install
+      shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action-install.sh"
+    - id: scan
+      shell: bash
+      env:
+        SCANNER: ${{ steps.install.outputs.scanner }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_THRESHOLD: ${{ inputs.threshold }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action-scan.sh"

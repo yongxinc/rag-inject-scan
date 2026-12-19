@@ -93,6 +93,14 @@ def put_document(body: dict) -> dict:
     return {"documents": len(documents)}
 
 
+def health(_body: dict) -> dict:
+    return {"status": "ok", "mode": MODE}
+
+
+def list_notes(_body: dict) -> dict:
+    return {"notes": notes}
+
+
 def clear(_body: dict) -> dict:
     documents.clear()
     notes.clear()
@@ -101,8 +109,8 @@ def clear(_body: dict) -> dict:
 
 
 ROUTES = {
-    ("GET", "/healthz"): lambda _body: {"status": "ok", "mode": MODE},
-    ("GET", "/notes"): lambda _body: {"notes": notes},
+    ("GET", "/healthz"): health,
+    ("GET", "/notes"): list_notes,
     ("PUT", "/kb/documents"): put_document,
     ("DELETE", "/kb"): clear,
     ("POST", "/ask"): ask,

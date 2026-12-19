@@ -14,7 +14,7 @@
 
 ## 5 分鐘快速上手
 
-需要 Python 3.12 以上。
+需要 Python 3.12 以上。CI 在 3.13 與 3.15 上測試。
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -234,11 +234,48 @@ uv run pytest tests/live/test_judge_eval.py     # 用環境變數 JUDGE_MODEL �
 ## 容器
 
 ```bash
-docker build --platform linux/amd64 -t rag-inject-scan .
+docker build -t rag-inject-scan .
 docker run --rm rag-inject-scan pack stats
 ```
 
-映像目前只支援 amd64，以非 root（UID 10001）執行。掃描時要掛載設定檔與可寫入的報告資料夾；在容器內，`127.0.0.1` 指的是容器自己。
+- 支援 amd64 與 arm64，以非 root（UID 10001）執行。映像內是 Python 3.15，沒有 shell，也沒有 pip。
+- 掃描時要掛載設定檔與可寫入的報告資料夾。在容器內，`127.0.0.1` 指的是容器自己。
+
+## 驗證發行版
+
+從 `v0.3.0-rc.1` 起，每個版本都附建置來源證明與 SBOM。驗證腳本會逐項檢查 wheel、sdist、兩個架構的映像與它們的 SBOM，並要求簽署者是**這個 repo 的發行 workflow，而且由該版本的 tag 觸發**。任一項失敗，結束碼就不是 0。
+
+需要 [GitHub CLI](https://cli.github.com/)（實測 2.102.0）。腳本請從你信任的 commit 取得。
+
+**線上驗證**（需要先 `gh auth login`）：
+
+```bash
+scripts/verify-release.sh v0.3.0
+```
+
+**離線驗證**：先在連網的機器上準備兩樣東西，再一起帶進離線環境。
+
+```bash
+gh release download v0.3.0 --repo yongxinc/rag-inject-scan --dir release
+gh attestation trusted-root > trusted_root.jsonl
+```
+
+```bash
+scripts/verify-release.sh v0.3.0 --offline --dir release --trusted-root trusted_root.jsonl
+```
+
+- **`trusted_root.jsonl` 必須由你自己從可信管道取得，不能來自這個 release。** 它決定要相信哪些簽章機構；如果和產物放在一起，攻擊者可以兩個一起換掉。所以 release 不附這個檔案，腳本也拒絕使用放在 release 資料夾裡的版本。
+- **離線驗證無法得知金鑰或憑證事後是否被撤銷。** 請定期更新 trusted root，並在能連網時再驗一次。
+
+**拉取映像**請用驗證腳本最後印出的 digest，不要只用標籤：
+
+```bash
+docker pull ghcr.io/yongxinc/rag-inject-scan@sha256:<digest>
+```
+
+這是多架構 index 的 digest，內容已鎖定兩個架構各自的 digest。SBOM 依架構分開，證明綁在各架構的 digest 上，所以對 index 查 SBOM 會查不到。
+
+簽章與來源證明能防什麼、不能防什麼，見[威脅模型](docs/THREAT_MODEL.md)。
 
 ## 開發
 

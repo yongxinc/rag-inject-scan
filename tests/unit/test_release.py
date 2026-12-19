@@ -110,7 +110,7 @@ def test_every_failed_check_stops_the_release(broken, tmp_path, monkeypatch, cap
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TAG", "v0.3.0" if broken == "version" else "v0.3.0-rc.1")
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
-    monkeypatch.setattr(gate, "run", lambda *a: subprocess.CompletedProcess(a, 0, "abc\n", ""))
+    monkeypatch.setattr(gate, "git", lambda *a: subprocess.CompletedProcess(a, 0, "abc\n", ""))
     monkeypatch.setattr(gate, "on_main", lambda commit: broken != "main")
     monkeypatch.setattr(gate, "fetch_runs", lambda *a: [] if broken == "ci" else [ci_run()])
     assert gate.main() == (0 if broken is None else 1)

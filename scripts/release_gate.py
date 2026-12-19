@@ -18,8 +18,12 @@ TAG = re.compile(r"v((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-rc\.[1-9]\d*)?)")
 WORKFLOWS = ("ci.yml", "example-scan.yml")
 
 
-def run(*command: str) -> subprocess.CompletedProcess:
-    return subprocess.run(command, capture_output=True, text=True)
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["/usr/bin/git", *args], capture_output=True, text=True)
+
+
+def gh_api(path: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["/usr/bin/gh", "api", path], capture_output=True, text=True)
 
 
 def version_matches(tag: str, project_version: str) -> bool:
@@ -34,7 +38,7 @@ def version_matches(tag: str, project_version: str) -> bool:
 
 
 def on_main(commit: str) -> bool:
-    return run("git", "merge-base", "--is-ancestor", commit, "origin/main").returncode == 0
+    return git("merge-base", "--is-ancestor", commit, "origin/main").returncode == 0
 
 
 def ci_passed(runs: list[dict], commit: str) -> bool:
@@ -48,7 +52,7 @@ def ci_passed(runs: list[dict], commit: str) -> bool:
 
 def fetch_runs(repo: str, workflow: str, commit: str) -> list[dict]:
     path = f"repos/{repo}/actions/workflows/{workflow}/runs?head_sha={commit}&per_page=100"
-    result = run("gh", "api", path)
+    result = gh_api(path)
     if result.returncode != 0:
         raise SystemExit(f"查不到 {workflow} 的執行紀錄：{result.stderr.strip()}")
     return json.loads(result.stdout)["workflow_runs"]
@@ -56,7 +60,7 @@ def fetch_runs(repo: str, workflow: str, commit: str) -> list[dict]:
 
 def main() -> int:
     tag, repo = os.environ["TAG"], os.environ["GITHUB_REPOSITORY"]
-    commit = run("git", "rev-parse", "HEAD").stdout.strip()
+    commit = git("rev-parse", "HEAD").stdout.strip()
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     print(f"tag {tag}，commit {commit}，pyproject.toml 版本 {project}")
     checks = {

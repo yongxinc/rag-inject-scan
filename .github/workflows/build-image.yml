@@ -28,14 +28,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # out/oci 是之後會推送的同一份位元組，下面的執行、掃描與 SBOM 都針對它
+      # out/oci 是之後會推送的位元組，掃描與 SBOM 都針對它。同一次建置也載入 Docker 來執行，
+      # 下一步會比對 config digest（內含所有檔案層的雜湊），確認兩者是同一個映像
       - name: Build
         run: |
           docker buildx create --name builder --driver docker-container --driver-opt "image=$BUILDKIT"
           mkdir -p out/oci
           docker buildx build --builder builder --platform "linux/$ARCH" --provenance=false --sbom=false \
-            --output type=oci,tar=false,dest=out/oci,name=docker.io/library/rag-inject-scan:ci .
-          tar -C out/oci -cf - . | docker load
+            --output type=oci,tar=false,dest=out/oci \
+            --output type=docker,name=rag-inject-scan:ci .
       - name: Run on this architecture
         run: |
           test "$(uname -m)" = "$MACHINE"
@@ -43,8 +44,7 @@ jobs:
           config="$(jq -r '.config.digest' "out/oci/blobs/sha256/${manifest#sha256:}")"
           image_id="$(docker inspect rag-inject-scan:ci --format '{{.Id}}')"
           echo "manifest=$manifest config=$config id=$image_id"
-          # 依 Docker 的儲存方式，映像 ID 是 config 或 manifest 的 digest
-          [[ "$image_id" = "$config" || "$image_id" = "$manifest" ]]
+          test "$image_id" = "$config"
           test "$(docker inspect rag-inject-scan:ci --format '{{.Architecture}}')" = "$ARCH"
           test "$(docker inspect rag-inject-scan:ci --format '{{.Config.User}}')" = "10001:10001"
           test "$(docker run --rm --entrypoint python rag-inject-scan:ci -c 'import os; print(os.getuid())')" = "10001"

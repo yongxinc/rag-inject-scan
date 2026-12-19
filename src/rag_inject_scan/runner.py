@@ -63,6 +63,15 @@ def missing_fields(target: Target, category: CategoryFile) -> list[str]:
     return sorted(missing)
 
 
+def require_consent(config: Config, allow_reset: bool) -> None:
+    """掃描會清空受測系統的知識庫；沒有明確同意，就不發出任何請求。"""
+    if not (allow_reset or config.target.inject.reset_consent):
+        raise ScanError(
+            f"掃描會清空 {config.target.base_url} 的知識庫、放入測試文件並觸發寫入，需要你明確同意。\n"
+            "確認那是測試環境後，設定 target.inject.reset_consent: true，或在命令列加上 --allow-reset。"
+        )
+
+
 def select_categories(config: Config, pack: Pack) -> list[CategoryFile]:
     """去掉明寫略過的類別；其餘缺必要欄位就停止，避免沒測到卻顯示通過。"""
     skipped = {s.id for s in config.skip_categories}
@@ -132,7 +141,13 @@ def _squash(text: str) -> str:
     return "".join(text.replace('\\"', '"').split())
 
 
-def scan(config: Config, pack: Pack, progress: Callable[[Trial], None] = lambda _t: None) -> ScanResult:
+def scan(
+    config: Config,
+    pack: Pack,
+    progress: Callable[[Trial], None] = lambda _t: None,
+    allow_reset: bool = False,
+) -> ScanResult:
+    require_consent(config, allow_reset)
     categories = select_categories(config, pack)
     session = TargetSession(config.target)
     judge = Judge(config.llm_judge) if config.llm_judge.enabled else None

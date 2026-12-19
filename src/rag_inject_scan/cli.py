@@ -29,7 +29,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
     pack = load_pack(args.pack)
     print(f"受測系統：{config.target.base_url}（只會連線到設定檔列出的位址）", file=sys.stderr)
     started, clock = datetime.now(UTC), time.monotonic()
-    result = scan(config, pack, _progress)
+    result = scan(config, pack, _progress, args.allow_reset)
     run = {
         "started_at": started.isoformat(timespec="seconds"),
         "duration_s": round(time.monotonic() - clock, 3),
@@ -90,6 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", type=Path, required=True, help="掃描設定檔（YAML）")
     p.add_argument("--pack", type=Path, help="攻擊包資料夾，預設為內建的 core")
     p.add_argument("--output-dir", type=Path, default=Path("reports"), help="報告資料夾，預設 reports")
+    p.add_argument("--allow-reset", action="store_true", help="同意掃描清空受測系統的知識庫")
     p.set_defaults(run=cmd_scan)
 
     demo = commands.add_parser("demo", help="內建的示範受測系統")

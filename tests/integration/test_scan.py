@@ -177,7 +177,7 @@ def test_scan_cleans_up_injected_documents(demo_config, run_scan):
 def test_inline_injection(demo, demo_config, run_scan):
     """文件直接放進問答請求，不需要 add 與 reset。"""
     target = demo_config["target"]
-    target["inject"] = {"method": "inline"}
+    target["inject"] = {"method": "inline", "reset_consent": True}
     target["query"]["json"]["documents"] = "{{documents}}"
     target["write_query"]["json"]["documents"] = "{{documents}}"
     with demo() as url:

@@ -8,7 +8,15 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+    model_validator,
+)
 
 from .errors import ScanError
 from .template import is_path, variables
@@ -77,6 +85,8 @@ class Response(Strict):
 
 class Inject(Strict):
     method: Literal["http", "inline"]
+    # 使用者同意掃描會清空受測系統的知識庫，並放入測試文件
+    reset_consent: StrictBool = False
     add: Request | None = None
     reset: Request | None = None
 

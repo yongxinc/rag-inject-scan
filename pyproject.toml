@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rag-inject-scan"
-version = "0.2.0"
+version = "0.3.0rc1"
 description = "Indirect prompt injection scanner for RAG chatbots, with a no-injection control arm."
 readme = "README.md"
 license = "MIT"
@@ -45,3 +45,5 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.ruff.lint.per-file-ignores]
 # pytest 以 assert 驗證；測試會以 subprocess 啟動自己的 CLI
 "tests/**" = ["S101", "S603"]
+# 只以引數陣列呼叫 git 與 gh，不經過 shell
+"scripts/release_gate.py" = ["S603"]

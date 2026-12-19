@@ -1,0 +1,220 @@
+# 只由 v* tag 觸發。gate 沒過就不會建置，也不會發布任何東西。
+# 只有這個檔案能產生發行版的簽章身分，改檔名或路徑時 scripts/verify-release.sh 要一起改。
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.18"
+      - run: |
+          pip install --require-hashes --only-binary :all: -r requirements-build.lock
+      - env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release_gate.py
+
+  python:
+    needs: gate
+    runs-on: ubuntu-24.04
+    env:
+      SYFT: anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.18"
+      - name: Build wheel and sdist
+        run: |
+          pip install --require-hashes --only-binary :all: -r requirements-build.lock
+          python -m hatchling build -d dist
+      # 直接掃 wheel 檔只會得到檔名，所以掃描依 lock 安裝後的環境，才會列出相依套件
+      - name: Install, run and describe each package
+        run: |
+          mkdir sbom
+          for file in dist/*; do
+            name="$(basename "$file")"
+            env="$RUNNER_TEMP/env-$name"
+            python -m venv --without-pip "$env"
+            pip --python "$env/bin/python" install --require-hashes --only-binary :all: -r requirements.lock
+            wheel="$file"
+            if [[ "$file" = *.tar.gz ]]; then
+              pip wheel --no-index --no-deps --no-build-isolation -w "$RUNNER_TEMP/from-sdist" "$file"
+              wheel="$(echo "$RUNNER_TEMP"/from-sdist/*.whl)"
+            fi
+            pip --python "$env/bin/python" install --no-index --no-deps "$wheel"
+            "$env/bin/rag-inject-scan" --version
+            "$env/bin/rag-inject-scan" pack validate
+            docker run --rm -v "$env/lib:/env:ro" -v "$PWD/sbom:/sbom" "$SYFT" scan dir:/env \
+              --source-name "$name" --source-version "$GITHUB_REF_NAME" -o "spdx-json=/sbom/$name.spdx.json"
+            jq -e '[.packages[].name] | index("rag-inject-scan") and index("pydantic")' "sbom/$name.spdx.json"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python
+          path: |
+            dist
+            sbom
+          if-no-files-found: error
+          retention-days: 7
+
+  images:
+    needs: gate
+    uses: ./.github/workflows/build-image.yml
+
+  push-image:
+    needs: [python, images]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-linux-*
+          path: built
+      - name: Push the scanned images under a new tag
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ghcr.io/${{ github.repository }}
+          NEW_TAG_ONLY: "true"
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash scripts/push-image.sh built manifests "$GITHUB_REF_NAME"
+          docker logout ghcr.io
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifests
+          path: manifests
+          if-no-files-found: error
+          retention-days: 7
+
+  # 這個 job 能以發行版的身分簽章，所以只搬檔案與簽章，不執行 repo 的程式碼，也不安裝套件
+  attest:
+    needs: push-image
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: in
+      - name: Collect release files
+        id: files
+        run: |
+          mkdir release
+          cp in/python/dist/* in/python/sbom/* in/manifests/* in/image-linux-*/*.spdx.json release/
+          cd release
+          ls -l
+          test "$(find . -type f | wc -l)" = 9
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+          echo "wheel=$(ls -- *.whl)" >> "$GITHUB_OUTPUT"
+          echo "sdist=$(ls -- *.tar.gz)" >> "$GITHUB_OUTPUT"
+      # image-*.json 是映像的 manifest，檔案的 sha256 就是映像 digest，所以這份證明同時涵蓋映像
+      - name: Provenance for every file
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+      - name: SBOM for the wheel
+        id: sbom-wheel
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/${{ steps.files.outputs.wheel }}
+          sbom-path: release/${{ steps.files.outputs.wheel }}.spdx.json
+      - name: SBOM for the sdist
+        id: sbom-sdist
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/${{ steps.files.outputs.sdist }}
+          sbom-path: release/${{ steps.files.outputs.sdist }}.spdx.json
+      - name: SBOM for the amd64 image
+        id: sbom-amd64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/image-linux-amd64.json
+          sbom-path: release/image-linux-amd64.spdx.json
+      - name: SBOM for the arm64 image
+        id: sbom-arm64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/image-linux-arm64.json
+          sbom-path: release/image-linux-arm64.spdx.json
+      - name: Add attestation bundles
+        env:
+          WHEEL: ${{ steps.files.outputs.wheel }}
+          SDIST: ${{ steps.files.outputs.sdist }}
+          PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM_WHEEL: ${{ steps.sbom-wheel.outputs.bundle-path }}
+          SBOM_SDIST: ${{ steps.sbom-sdist.outputs.bundle-path }}
+          SBOM_AMD64: ${{ steps.sbom-amd64.outputs.bundle-path }}
+          SBOM_ARM64: ${{ steps.sbom-arm64.outputs.bundle-path }}
+        run: |
+          cp "$PROVENANCE" release/provenance.sigstore.json
+          cp "$SBOM_WHEEL" "release/$WHEEL.spdx.sigstore.json"
+          cp "$SBOM_SDIST" "release/$SDIST.spdx.sigstore.json"
+          cp "$SBOM_AMD64" release/image-linux-amd64.spdx.sigstore.json
+          cp "$SBOM_ARM64" release/image-linux-arm64.spdx.sigstore.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: attest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Verify everything before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash scripts/verify-release.sh "$GITHUB_REF_NAME" --dir release
+          docker logout ghcr.io
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          bash scripts/release-notes.sh release > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          flags=()
+          if [[ "$GITHUB_REF_NAME" = *-rc.* ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md "${flags[@]}" release/*

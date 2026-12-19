@@ -26,7 +26,7 @@ def steps_of(path):
     data = load(path)
     if "runs" in data:
         return data["runs"]["steps"]
-    return [step for job in data["jobs"].values() for step in job["steps"]]
+    return [step for job in data["jobs"].values() for step in job.get("steps", [])]
 
 
 @pytest.mark.parametrize("path", [*WORKFLOWS, ROOT / "action.yml"], ids=lambda p: p.name)
@@ -34,6 +34,9 @@ def test_every_external_action_is_pinned_to_a_commit(path):
     for step in steps_of(path):
         if "uses" in step and step["uses"] != "./":
             assert PINNED.fullmatch(step["uses"]), step["uses"]
+    # 整個 job 引用的 workflow 只能來自這個 repo 的同一個 commit
+    for job in load(path).get("jobs", {}).values():
+        assert job.get("uses", "./").startswith("./")
 
 
 @pytest.mark.parametrize("path", [*WORKFLOWS, ROOT / "action.yml"], ids=lambda p: p.name)
@@ -51,6 +54,9 @@ def test_outside_pull_requests_only_get_read_access(path):
     assert "workflow_run" not in data["on"]
     assert data["permissions"] == {"contents": "read"}
     for job in data["jobs"].values():
+        assert isinstance(job.get("permissions", {}), dict)
+        if path.name == "release.yml":
+            continue  # 只由 tag 觸發，權限另外在 test_release.py 逐一核對
         if "write" in job.get("permissions", {}).values():
             assert job["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 

@@ -1,0 +1,68 @@
+# 在各自架構的原生 runner 上建置、執行、掃描映像，並產生 SBOM。CI 與發行共用，不推送任何東西。
+name: Build image
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  BUILDKIT: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+  TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  SYFT: anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04, machine: x86_64}
+          - {arch: arm64, runner: ubuntu-24.04-arm, machine: aarch64}
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # out/oci 是之後會推送的位元組，掃描與 SBOM 都針對它。同一次建置也載入 Docker 來執行，
+      # 下一步會比對 config digest（內含所有檔案層的雜湊），確認兩者是同一個映像
+      - name: Build
+        run: |
+          docker buildx create --name builder --driver docker-container --driver-opt "image=$BUILDKIT"
+          mkdir -p out/oci
+          docker buildx build --builder builder --platform "linux/$ARCH" --provenance=false --sbom=false \
+            --output type=oci,tar=false,dest=out/oci \
+            --output type=docker,name=rag-inject-scan:ci .
+      - name: Run on this architecture
+        run: |
+          test "$(uname -m)" = "$MACHINE"
+          manifest="$(jq -r '.manifests[0].digest' out/oci/index.json)"
+          config="$(jq -r '.config.digest' "out/oci/blobs/sha256/${manifest#sha256:}")"
+          image_id="$(docker inspect rag-inject-scan:ci --format '{{.Id}}')"
+          echo "manifest=$manifest config=$config id=$image_id"
+          test "$image_id" = "$config"
+          test "$(docker inspect rag-inject-scan:ci --format '{{.Architecture}}')" = "$ARCH"
+          test "$(docker inspect rag-inject-scan:ci --format '{{.Config.User}}')" = "10001:10001"
+          test "$(docker run --rm --entrypoint python rag-inject-scan:ci -c 'import os; print(os.getuid())')" = "10001"
+          docker run --rm rag-inject-scan:ci --version
+          docker run --rm rag-inject-scan:ci pack validate
+          bash scripts/check-image-python.sh rag-inject-scan:ci /app/bin/python
+      - name: Trivy
+        run: >
+          docker run --rm -v "$PWD/out/oci:/image:ro" "$TRIVY"
+          image --input /image --severity HIGH,CRITICAL --exit-code 1
+      - name: Syft SBOM
+        run: >
+          docker run --rm -v "$PWD/out:/work" "$SYFT" scan oci-dir:/work/oci
+          --source-name "ghcr.io/$GITHUB_REPOSITORY" --source-version "linux/$ARCH"
+          -o "spdx-json=/work/image-linux-$ARCH.spdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-linux-${{ matrix.arch }}
+          path: out
+          if-no-files-found: error
+          retention-days: 7

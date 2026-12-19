@@ -1,6 +1,9 @@
-# 版本升級時，標籤與 digest 要一起換。
-# 建置時要加 --platform linux/amd64：下方的安全修補目前只有 Alpine 的 x86_64 倉庫提供。
-FROM python:3.13.18-alpine3.25@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e AS build
+# 基底政策（examples/vulnerable-rag/Dockerfile 相同）：Chainguard Python，以 digest 釘選。
+# 建置階段取自 latest-dev 標籤，執行階段取自 latest；免費版只有這兩個，所以換 digest 時，
+# Python 次版本可能跟著變，scripts/check-image-python.sh 會擋下未預期的變動。
+# 確定要升級時，兩個 digest、該腳本的預期值、CI 測試版本與 README 要一起改。
+FROM cgr.dev/chainguard/python@sha256:c0762e152bcd40a4e5320124fc00634cbaf170f9a76b52bde279801f0aad77cd AS build
+USER root
 WORKDIR /src
 COPY requirements.lock requirements-build.lock ./
 RUN python -m venv /build \
@@ -12,13 +15,8 @@ COPY src ./src
 RUN /build/bin/python -m hatchling build -t wheel -d /dist \
  && /build/bin/pip --python /app/bin/python install --no-cache-dir --no-deps --no-index /dist/*.whl
 
-FROM python:3.13.18-alpine3.25@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
-# 基底映像尚未納入的 Alpine 安全修補（CVE-2026-124747、CVE-2026-119586）。
-# 升級基底 digest 後，若已包含這些版本就可刪除這一段。
-RUN apk add --no-cache \
-      busybox=1.38.0-r13 busybox-binsh=1.38.0-r13 ssl_client=1.38.0-r13 sqlite-libs=3.54.1-r1
-# 執行時不需要 pip，拿掉以減少攻擊面
-RUN python -m pip uninstall --yes --root-user-action=ignore pip
+# 執行階段沒有 shell，也沒有 pip
+FROM cgr.dev/chainguard/python@sha256:1dca1874f8172e0dcd241189a0677e59295b9615983dd29eed68a012d33d3613
 COPY --from=build /app /app
 WORKDIR /work
 USER 10001:10001

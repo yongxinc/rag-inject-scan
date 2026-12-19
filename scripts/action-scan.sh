@@ -32,6 +32,8 @@ else
   json="" markdown=""
   echo "**rag-inject-scan 沒有產生報告**（結束碼 ${code}），原因請看這個步驟的紀錄。" >> "$GITHUB_STEP_SUMMARY"
 fi
+# 同一個 job 可能掃描多次。--- 前面要有空行，否則上一行文字會變成標題
+printf '\n---\n\n' >> "$GITHUB_STEP_SUMMARY"
 
 {
   echo "verdict=$verdict"

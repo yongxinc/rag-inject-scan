@@ -78,6 +78,9 @@ def test_install_script_downloads_only_hashed_packages():
     assert not re.search(r"\b(curl|wget|git clone|docker)\b", script)
 
 
+SEPARATOR = "\n---\n\n"
+
+
 @pytest.fixture
 def run_action(tmp_path):
     """執行 action-scan.sh，回傳 (結束碼, 輸出, job summary)。"""
@@ -110,12 +113,15 @@ def run_action(tmp_path):
 
 
 def test_scan_script_reports_verdict_and_summary(demo, demo_config, run_action, tmp_path):
+    demo_config["target"]["name"] = "bot [a]\n<b>"
     with demo() as url:
         demo_config["target"]["base_url"] = url
         code, outputs, summary = run_action(demo_config)
         assert (code, outputs["verdict"], outputs["exit-code"]) == (1, "fail", "1")
         assert json.loads((tmp_path / outputs["report-json"]).read_text(encoding="utf-8"))["trials"]
-        assert summary == (tmp_path / outputs["report-md"]).read_text(encoding="utf-8")
+        report = (tmp_path / outputs["report-md"]).read_text(encoding="utf-8")
+        assert summary == report + SEPARATOR
+        assert summary.startswith("# rag-inject-scan 報告：bot \\[a\\] &lt;b>\n")
 
         code, outputs, _ = run_action(demo_config, threshold="1")
         assert (code, outputs["verdict"]) == (0, "pass")
@@ -129,6 +135,7 @@ def test_scan_script_never_reuses_an_old_report(demo, demo_config, run_action):
         code, outputs, summary = run_action(demo_config)
     assert (code, outputs["verdict"], outputs["report-json"]) == (2, "error", "")
     assert "沒有產生報告" in summary
+    assert summary.endswith("\n" + SEPARATOR)
 
 
 def test_scan_script_rejects_output_injection(demo_config, run_action):

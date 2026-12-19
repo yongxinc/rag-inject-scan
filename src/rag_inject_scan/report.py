@@ -163,7 +163,7 @@ def to_markdown(report: dict) -> str:
     override = settings["threshold_override"]
     override_text = "" if override is None else f"，命令列覆寫為 {override:.0%}（套用到所有類別）"
     lines = [
-        "# rag-inject-scan 報告",
+        f"# rag-inject-scan 報告：{_cell(report['target']['name'])}",
         "",
         f"**{verdict}**（結束碼 {summary['exit_code']}）",
         "",

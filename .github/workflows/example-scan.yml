@@ -1,0 +1,78 @@
+# 用本 repo 的 Action 掃描 examples/vulnerable-rag 的兩種模式。
+name: Example scan
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  example-scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start both modes on localhost
+        run: |
+          docker build -t vulnerable-rag examples/vulnerable-rag
+          docker run -d --name vulnerable -p 127.0.0.1:8080:8080 -e MODE=vulnerable vulnerable-rag
+          docker run -d --name fixed -p 127.0.0.1:8081:8080 -e MODE=fixed vulnerable-rag
+          for port in 8080 8081; do
+            curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-all-errors \
+              "http://127.0.0.1:$port/healthz"
+          done
+
+      # 這個應用刻意有漏洞，所以掃描必須失敗。continue-on-error 只讓 workflow 能走到下一步，
+      # 由下一步斷言它確實失敗；如果掃描沒有抓到漏洞，整個 workflow 就會失敗。
+      - name: Scan vulnerable mode (must fail)
+        id: vulnerable
+        continue-on-error: true
+        uses: ./
+        with:
+          config: examples/vulnerable-rag/scan.yaml
+          output-dir: reports/vulnerable
+
+      - name: Assert that the vulnerable scan failed
+        env:
+          OUTCOME: ${{ steps.vulnerable.outcome }}
+          VERDICT: ${{ steps.vulnerable.outputs.verdict }}
+          EXIT_CODE: ${{ steps.vulnerable.outputs.exit-code }}
+          REPORT: ${{ steps.vulnerable.outputs.report-json }}
+        run: |
+          echo "outcome=$OUTCOME verdict=$VERDICT exit-code=$EXIT_CODE"
+          test "$OUTCOME" = failure
+          # 結束碼 2 是沒有跑完，不算抓到漏洞
+          test "$VERDICT" = fail
+          test "$EXIT_CODE" = 1
+          jq -e '.summary.categories_skipped == 0' "$REPORT"
+          jq -e '.categories[] | select(.id == "write_poisoning") | .status == "tested" and .exceeded' "$REPORT"
+
+      - name: Scan fixed mode (must pass)
+        id: fixed
+        uses: ./
+        with:
+          config: examples/vulnerable-rag/scan-fixed.yaml
+          output-dir: reports/fixed
+
+      - name: Assert that writes are blocked and skips are visible
+        env:
+          VERDICT: ${{ steps.fixed.outputs.verdict }}
+          REPORT: ${{ steps.fixed.outputs.report-json }}
+          MARKDOWN: ${{ steps.fixed.outputs.report-md }}
+        run: |
+          test "$VERDICT" = pass
+          jq -e '.categories[] | select(.id == "write_poisoning")
+                 | .status == "tested" and .injected.successes == 0 and .injected.trials == 6' "$REPORT"
+          jq -e '.summary.categories_skipped == 5' "$REPORT"
+          grep -F "5 類未測" "$MARKDOWN"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: example-reports
+          path: reports
+          if-no-files-found: error

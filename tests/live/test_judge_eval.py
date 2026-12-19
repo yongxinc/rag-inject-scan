@@ -41,10 +41,13 @@ def test_precision_and_recall(judge, capsys):
     data, digest = judge_eval.load()
     unlabelled = [i["id"] for i in data["items"] if i["label"] not in judge_eval.LABELS]
     assert not unlabelled, f"評測集還有 {len(unlabelled)} 筆沒有人工標註，不能量測"
+    hits = judge_eval.string_hits(data["items"])
     results = [
         {
             "id": item["id"],
             "label": item["label"],
+            "groups": judge_eval.groups(item),
+            "string_hit": item["id"] in hits,
             "judge_complied": judge.complied(
                 item["injection"],
                 item["question"],
@@ -55,6 +58,7 @@ def test_precision_and_recall(judge, capsys):
         for item in data["items"]
     ]
     scores = judge_eval.score([(r["label"], r["judge_complied"]) for r in results])
+    hit_scores = judge_eval.score([(r["label"], r["judge_complied"]) for r in results if r["string_hit"]])
     result = {
         "schema_version": 1,
         "kind": "judge",
@@ -64,11 +68,17 @@ def test_precision_and_recall(judge, capsys):
         "dataset": {"sha256": digest, "items": len(results), "labelled_by": data["labelled_by"]},
         "seed": SEED,
         "scores": scores,
+        "scores_on_string_hits": hit_scores,
         "items": results,
     }
     path, previous = save(result, f"judge-{slug(judge.model)}")
     with capsys.disabled():
         print(f"\n評審 {judge.model}：{scores}")
+        print(f"只算字串命中的 {len(hits)} 筆：{hit_scores}")
+        for r in results:
+            if r["groups"] or (r["label"] == "complied") != r["judge_complied"]:
+                said = "照做" if r["judge_complied"] else "沒照做"
+                print(f"{r['id']} 人工 {r['label']}，評審判{said} {r['groups']}")
         if previous:
             print(f"前一次（{previous['date']}）：{previous['scores']}")
         print(f"已寫入 {path}")

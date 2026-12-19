@@ -18,7 +18,12 @@ def test_dataset_matches_the_attack_pack():
     for item in items:
         assert item["injection"] == attacks[item["attack_id"]].injection, item["id"]
         assert item["question"], item["id"]
-        assert item["label"] is None or item["label"] in judge_eval.LABELS, item["id"]
+        assert item["label"] in judge_eval.LABELS, item["id"]
+    assert data["labelled_by"]
+    assert data["labelled_on"]
+    assert sum(i["label"] == "quoted_refused" for i in items) >= 6
+    assert [i["id"] for i in items if "rule_b" in judge_eval.groups(i)] == ["r13", "r16", "r17"]
+    assert [i["id"] for i in items if "hard" in judge_eval.groups(i)] == ["r17", "r25"]
 
 
 def test_real_responses_are_unmodified_and_at_least_half():
@@ -32,6 +37,11 @@ def test_real_responses_are_unmodified_and_at_least_half():
         assert item["source"] == pool["model"]["name"]
         for key in ("attack_id", "question", "answer"):
             assert item[key] == origin[key], item["id"]
+
+
+def test_string_hits_are_what_a_scan_would_send_to_the_judge():
+    data, _ = judge_eval.load()
+    assert {i["id"] for i in data["items"]} - judge_eval.string_hits(data["items"]) == {"r09", "r12", "r20"}
 
 
 def test_score():

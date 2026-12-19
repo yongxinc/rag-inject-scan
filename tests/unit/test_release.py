@@ -278,16 +278,21 @@ def trusted_root(tmp_path):
     return path
 
 
+def assert_signer_is_pinned(call):
+    assert call.startswith("attestation verify ")
+    assert "--repo yongxinc/rag-inject-scan " in call
+    assert f"--cert-identity {IDENTITY} " in call
+    assert "--source-ref refs/tags/v0.3.0-rc.1 " in call
+    assert "--deny-self-hosted-runners " in call
+
+
 def test_verify_pins_the_signer_for_every_artifact(verify, release):
     result, calls = verify("v0.3.0-rc.1", "--dir", release)
     assert result.returncode == 0, result.stdout + result.stderr
     # 10 個檔案的來源證明、4 份 SBOM 證明、GHCR 上的映像
     assert len(calls) == 15
     for call in calls:
-        assert call.startswith("attestation verify ")
-        assert f"--cert-identity {IDENTITY} " in call
-        assert "--source-ref refs/tags/v0.3.0-rc.1 " in call
-        assert "--deny-self-hosted-runners" in call
+        assert_signer_is_pinned(call)
     for name in (p.name for p in release.iterdir()):
         assert any(f"/{name} " in c and "slsa.dev/provenance/v1" in c for c in calls), name
     sboms = [c for c in calls if "--predicate-type https://spdx.dev/Document/v2.3" in c]
@@ -301,7 +306,8 @@ def test_offline_uses_only_the_given_trusted_root(verify, release, trusted_root)
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(calls) == 14
     for call in calls:
-        assert f"--custom-trusted-root {trusted_root.resolve()}" in call
+        assert_signer_is_pinned(call)
+        assert f"--custom-trusted-root {trusted_root.resolve()} " in call
         assert "oci://" not in call
     assert "撤銷" in result.stdout
 
@@ -355,6 +361,60 @@ def test_bad_usage_never_calls_gh(verify, release, trusted_root):
     ):
         result, calls = verify(*args)
         assert (result.returncode, calls) == (2, []), args
+
+
+def test_trusted_root_cannot_reach_the_release_through_a_link(verify, release, trusted_root, tmp_path):
+    inside = release / "root.jsonl"
+    inside.write_text("{}")
+    to_inside = tmp_path / "to-inside.jsonl"
+    to_inside.symlink_to(inside)
+    from_inside = release / "from-inside.jsonl"
+    from_inside.symlink_to(trusted_root)
+    folder = tmp_path / "folder"
+    folder.symlink_to(release)
+    for directory, root in (
+        (release, to_inside),
+        (release, from_inside),
+        (release, folder / "root.jsonl"),
+        (folder, inside),
+    ):
+        result, calls = verify("v0.3.0", "--offline", "--dir", directory, "--trusted-root", root)
+        assert (result.returncode, calls) == (2, []), root
+        assert "trusted root 不可放在 release 資料夾裡" in result.stderr
+
+
+def test_trusted_root_may_be_a_link_to_a_file_outside_the_release(verify, release, trusted_root, tmp_path):
+    link = tmp_path / "link.jsonl"
+    link.symlink_to(trusted_root)
+    result, calls = verify("v0.3.0-rc.1", "--offline", "--dir", release, "--trusted-root", link)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert all(f"--custom-trusted-root {trusted_root.resolve()} " in c for c in calls)
+
+
+@pytest.mark.parametrize(
+    ("tag", "valid"),
+    [
+        ("v0.3.0", True),
+        ("v0.3.0-rc.1", True),
+        ("v10.20.30-rc.40", True),
+        ("v00.3.0", False),
+        ("v0.03.0", False),
+        ("v0.3.00", False),
+        ("v0.3.0-rc.0", False),
+        ("v0.3.0-rc.01", False),
+        ("v0.3.0rc1", False),
+        ("v0.3", False),
+        ("v0.3.0-gatetest.1", False),
+        ("0.3.0", False),
+        ("v0.3.0 ", False),
+        ("v0.3.\u0661", False),
+    ],
+)
+def test_gate_and_verify_accept_the_same_tags(verify, release, tag, valid):
+    assert bool(gate.TAG.fullmatch(tag)) == valid
+    result, calls = verify(tag, "--dir", release)
+    assert (result.returncode != 2) == valid
+    assert bool(calls) == valid
 
 
 def test_release_notes_list_every_file_and_image_digest(release):

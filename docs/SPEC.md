@@ -50,7 +50,7 @@
 | W3-5 | 提供 `scripts/verify-release.sh`：驗證一個版本的全部產物，並釘選簽署者身分（本 repo、發行 workflow 的路徑、該版本的 tag）。逐項印出通過或失敗，任一項失敗結束碼即非 0 | 對已發布版本執行腳本 |
 | W3-6 | 離線驗證：`verify-release.sh --offline` 使用「使用者自行取得的 `trusted_root.jsonl`」與從 release 下載的 attestation bundle，在網路關閉時能完成驗證。README 說明 trusted root 必須由使用者從可信管道自行取得、不能來自本 release，並說明離線驗證無法得知金鑰事後是否被撤銷 | 在斷網環境（例如 `docker run --network none`）執行腳本 |
 | W3-7 | 負面測試，每一項都必須驗證失敗：(a) 竄改 wheel 的一個位元組；(b) 由其他 workflow 或其他 ref 產生 attestation 的產物，用發行版的身分規則驗證；(c) 離線驗證時給錯誤的 trusted root。(a)、(c) 要在 CI 自動執行；(b) 在拋棄式分支執行一次，保留執行紀錄 | CI 執行紀錄；(b) 的執行紀錄 |
-| W3-8 | amd64 與 arm64 映像都要建置、各自用 Trivy 掃描，HIGH／CRITICAL 即失敗。Trivy 對 Wolfi 與 Alpine 不回報尚無修補的漏洞，這項限制必須寫進 docs/THREAT_MODEL.md、各自產生 SBOM，並在各自架構上實際執行 `rag-inject-scan --version` 與 `pack validate` | CI 執行紀錄 |
+| W3-8 | amd64 與 arm64 映像都要建置、各自用 Trivy 掃描（HIGH／CRITICAL 即失敗）、各自產生 SBOM，並在各自架構上實際執行 `rag-inject-scan --version` 與 `pack validate`。Trivy 對 Wolfi 與 Alpine 不回報尚無修補的漏洞，這項限制必須寫進 docs/THREAT_MODEL.md | CI 執行紀錄 |
 | W3-9 | 移除 Dockerfile 裡釘死 Alpine 套件修訂版的升級寫法。基底映像仍以 digest 釘選。若換基底後仍有無法修補的 HIGH／CRITICAL 擋住 CI，停下來回報，不得自行加忽略清單 | 讀 Dockerfile；CI 的 Trivy 結果 |
 | W3-10 | `examples/vulnerable-rag/Dockerfile` 採用與主映像相同的基底政策，並在 CI 加入 Trivy 掃描（不發布） | 讀 Dockerfile 與 CI |
 | W3-11 | 發行 workflow 的權限依 job 最小化：只有需要的 job 才有 `id-token`、`attestations`、`packages`、`contents` 的寫入權限；只在 tag 推送時執行；第三方 Action 以 commit SHA 釘選 | 讀 workflow |

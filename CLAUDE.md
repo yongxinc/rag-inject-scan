@@ -16,7 +16,7 @@
 2. 所有版本都要釘死：Python 相依用 lock 檔加雜湊、基底映像用 digest、第三方 Action 用 commit SHA。
 3. 不准為了讓 CI 變綠而削弱關卡：不用 `continue-on-error`、`|| true`、skip 測試、調低門檻。唯一的例外以 SPEC 明文允許的為準。非忽略不可的漏洞，停下來回報，由我決定。
 4. 不修改 `GEMINI.md`、`docs/SPEC.md` 和 `reviews/` 目錄。規格有問題就提出來，由我決定要不要改。
-5. 任何會改變 GitHub repo 設定的操作（分支保護、可見度、權限、Secrets），執行前先說明要改什麼，等我同意。
+5. 任何會改變 GitHub repo 設定的操作（分支保護、可見度、權限、Secrets），以及推送 tag、發布 release、發布或刪除套件與映像，執行前先說明要做什麼，等我同意。
 
 ## 工作方式
 

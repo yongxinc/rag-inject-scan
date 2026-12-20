@@ -1,17 +1,15 @@
-"""檢查 README、介紹頁、docs/CLAIMS.md 與 SECURITY.md 沒有失效連結。只用標準函式庫，不需要登入。
+"""檢查 README、介紹頁、docs/CLAIMS.md 與 SECURITY.md 沒有失效連結。只用標準函式庫與 curl，不需要登入。
 
 指向本 repo main 分支的檔案與介紹頁的網址，會對應到本地檔案檢查，這樣 PR 合併前就能驗。
 其他網址實際連線。`--local` 只檢查本地的部分，不連網。
 """
 
 import re
+import subprocess
 import sys
-import time
-import urllib.error
-import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = (
@@ -24,7 +22,6 @@ FILES = (
 )
 REPO = re.compile(r"https://github\.com/yongxinc/rag-inject-scan/(?:blob|tree)/main/(.*)")
 SITE = re.compile(r"https://yongxinc\.github\.io/rag-inject-scan/(.*)")
-ATTEMPTS = 4
 
 
 class Page(HTMLParser):
@@ -77,21 +74,41 @@ def check_local(target: Path, anchor: str) -> str | None:
 
 
 def check_remote(url: str) -> str | None:
-    request = urllib.request.Request(url, headers={"User-Agent": "link-check"})
-    reason = ""
-    for attempt in range(ATTEMPTS):
-        if attempt:
-            time.sleep(5 * 2**attempt)
-        try:
-            with urllib.request.urlopen(request, timeout=30):
-                return None
-        except urllib.error.HTTPError as e:
-            reason = f"HTTP {e.code}"
-            if e.code != 429 and e.code < 500:
-                break
-        except OSError as e:
-            reason = str(e)
-    return reason
+    """用 curl 連線：只走 https（轉址後也一樣），逾時、429 與 5xx 會重試。網址從 stdin 傳入。"""
+    if re.search(r'["\\\s]', url):
+        return "網址含有不合法的字元"
+    result = subprocess.run(
+        [
+            "/usr/bin/curl",
+            "--disable",
+            "--silent",
+            "--show-error",
+            "--globoff",
+            "--location",
+            "--max-redirs",
+            "5",
+            "--proto",
+            "=https",
+            "--max-time",
+            "30",
+            "--retry",
+            "3",
+            "--retry-delay",
+            "10",
+            "--output",
+            "/dev/null",
+            "--write-out",
+            "%{http_code}",
+            "--config",
+            "-",
+        ],
+        input=f'url = "{quote(url, safe=":/?&=%@+,;~!$()*[]")}"\n',
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        return result.stderr.strip() or f"curl 結束碼 {result.returncode}"
+    return None if result.stdout == "200" else f"HTTP {result.stdout}"
 
 
 def resolve(source: Path, link: str) -> tuple[Path, str] | str:

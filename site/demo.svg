@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 744 524" width="744" height="524" role="img">
 <title>rag-inject-scan terminal recording</title>
 <rect width="744" height="524" rx="8" fill="#14181f"/>
-<circle cx="18" cy="14" r="5" fill="#4a5261"/><circle cx="36" cy="14" r="5" fill="#4a5261"/><circle cx="54" cy="14" r="5" fill="#4a5261"/>
+<circle cx="18" cy="14" r="5" fill="#4a5261"/>
+<circle cx="36" cy="14" r="5" fill="#4a5261"/>
+<circle cx="54" cy="14" r="5" fill="#4a5261"/>
 <clipPath id="screen"><rect y="28" width="744" height="480"/></clipPath>
 <g clip-path="url(#screen)" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Noto Sans Mono CJK TC',monospace" font-size="13">
 <g transform="translate(0 -1300)">

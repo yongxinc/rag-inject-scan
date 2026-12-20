@@ -20,7 +20,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "site" / "demo.svg"
 VERSION = "0.3.0"
-SERVE = "rag-inject-scan demo serve"
 COMMANDS = (
     "rag-inject-scan --version",
     'rag-inject-scan scan --config examples/demo.yaml --allow-reset || echo "exit code: $?"',
@@ -41,7 +40,8 @@ def record() -> list[tuple[str, str]]:
 
         def run(command: str) -> None:
             result = subprocess.run(
-                ["/bin/bash", "-c", command],
+                ["/bin/bash", "-s"],
+                input=command,
                 cwd=folder,
                 env=env,
                 stdout=subprocess.PIPE,
@@ -56,10 +56,15 @@ def record() -> list[tuple[str, str]]:
         if lines[-1][1] != VERSION:
             raise SystemExit(f"示範必須用已發布的 {VERSION} 產生，現在安裝的是 {lines[-1][1]}")
         server = subprocess.Popen(
-            SERVE.split(), cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            ["rag-inject-scan", "demo", "serve"],
+            cwd=folder,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
         )
         try:
-            lines.append(("command", f"{SERVE} &"))
+            lines.append(("command", "rag-inject-scan demo serve &"))
             lines.append(("output", server.stdout.readline().rstrip("\n")))  # 這一行印出來就代表已啟動
             for command in COMMANDS[1:]:
                 run(command)
@@ -97,16 +102,15 @@ def render(lines: list[tuple[str, str]]) -> str:
     def key(seconds: float) -> str:
         return f"{seconds / total:.5f}"
 
+    size = f'viewBox="0 0 {width} {height}" width="{width}" height="{height}"'
+    fonts = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Noto Sans Mono CJK TC',monospace"
     out = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" '
-        f'height="{height}" role="img">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" {size} role="img">',
         "<title>rag-inject-scan terminal recording</title>",
         f'<rect width="{width}" height="{height}" rx="8" fill="#14181f"/>',
-        '<circle cx="18" cy="14" r="5" fill="#4a5261"/><circle cx="36" cy="14" r="5" fill="#4a5261"/>'
-        '<circle cx="54" cy="14" r="5" fill="#4a5261"/>',
+        *(f'<circle cx="{x}" cy="14" r="5" fill="#4a5261"/>' for x in (18, 36, 54)),
         f'<clipPath id="screen"><rect y="{BAR}" width="{width}" height="{ROWS * LINE}"/></clipPath>',
-        '<g clip-path="url(#screen)" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'
-        '\'Noto Sans Mono CJK TC\',monospace" font-size="13">',
+        f'<g clip-path="url(#screen)" font-family="{fonts}" font-size="13">',
     ]
     # 沒有動畫支援時，停在最後一個畫面
     offsets = [(times[i], -(i + 1 - ROWS) * LINE) for i in range(ROWS, len(shown))]

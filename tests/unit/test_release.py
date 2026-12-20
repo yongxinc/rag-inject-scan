@@ -172,29 +172,99 @@ def test_release_is_verified_before_it_is_published():
     assert verify < publish
 
 
+# gh 前面不能接英數字、點或連字號，所以會抓到 $(gh ...) 與 /usr/bin/gh，不會抓到 install-gh 或 sigh
+GH = re.compile(r"""(?<![\w.-])gh(?=["']?[\s,])""")
+
+
+def code(text):
+    """去掉整行註解。"""
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def scripts_using_gh():
+    """直接呼叫 gh 的腳本，以及呼叫這些腳本的腳本。"""
+    texts = {
+        p.name: code(p.read_text(encoding="utf-8"))
+        for p in SCRIPTS.iterdir()
+        if p.is_file() and p.name != "install-gh.sh"
+    }
+    found = {name for name, text in texts.items() if GH.search(text)}
+    while more := {n for n, t in texts.items() if n not in found and any(used in t for used in found)}:
+        found |= more
+    return found
+
+
+def uses_gh(run):
+    run = code(run)
+    return bool(GH.search(run)) or any(name in run for name in scripts_using_gh())
+
+
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        ("gh release create v1", True),
+        ('url="$(gh api user)"', True),
+        ("echo `gh api user`", True),
+        ("true && gh api user", True),
+        ("/usr/bin/gh api user", True),
+        ("if ! gh api user; then exit 1; fi", True),
+        ("gh \\\n  api user", True),
+        ("python scripts/release_gate.py", True),
+        ("bash scripts/verify-release.sh v1", True),
+        ("bash scripts/test-verify-release.sh", True),
+        ("# gh api user", False),
+        ("bash scripts/install-gh.sh", False),
+        ("bash scripts/push-image.sh built", False),
+        ("docker run ghcr.io/o/r", False),
+        ("echo sigh now", False),
+    ],
+)
+def test_gh_detection(run, expected):
+    assert uses_gh(run) == expected
+
+
 def test_every_job_that_uses_gh_installs_the_pinned_version_first():
-    uses_gh = re.compile(r"(?m)(^|\s)gh |release_gate\.py|verify-release\.sh")
     found = set()
     for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         for name, job in load(path)["jobs"].items():
             runs = [s.get("run", "") for s in job.get("steps", [])]
-            first = next((i for i, r in enumerate(runs) if uses_gh.search(r)), None)
+            first = next((i for i, r in enumerate(runs) if uses_gh(r)), None)
             if first is not None:
                 found.add((path.name, name))
                 assert "bash scripts/install-gh.sh" in runs[:first], (path.name, name)
     assert found == {("ci.yml", "test"), ("release.yml", "gate"), ("release.yml", "release")}
 
 
-def test_gh_with_the_wrong_checksum_is_never_installed(tmp_path):
-    log = tmp_path / "sudo.log"
-    fake(tmp_path, "sudo", f"echo \"$*\" >> '{log}'")
+def install_gh(tmp_path, platform):
+    """以假的 curl 與 sudo 執行 install-gh.sh，下載到的內容是錯的。回傳 (結果, 被呼叫過的指令)。"""
+    log = tmp_path / "calls.log"
+    log.write_text("")
+    system, machine = platform.split()
+    fake(tmp_path, "uname", f"if [[ $1 = -s ]]; then echo {system}; else echo {machine}; fi")
+    fake(tmp_path, "sudo", f"echo sudo >> '{log}'")
     fake(tmp_path, "sha256sum", 'exec shasum -a 256 "$@"')  # macOS 沒有 sha256sum
-    env = fake(tmp_path, "curl", 'while [[ "$1" != --output ]]; do shift; done; echo tampered > "$2"')
+    env = fake(
+        tmp_path,
+        "curl",
+        f'echo curl >> \'{log}\'\nwhile [[ "$1" != --output ]]; do shift; done; echo tampered > "$2"',
+    )
     command = ["/bin/bash", str(SCRIPTS / "install-gh.sh")]
     result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=60)
+    return result, log.read_text().split()
+
+
+def test_gh_with_the_wrong_checksum_is_never_installed(tmp_path):
+    result, calls = install_gh(tmp_path, "Linux x86_64")
     assert result.returncode != 0
     assert "FAILED" in result.stdout
-    assert not log.exists()
+    assert calls == ["curl"]
+
+
+@pytest.mark.parametrize("platform", ["Linux aarch64", "Darwin arm64", "Darwin x86_64"])
+def test_gh_install_stops_on_other_platforms_before_downloading(tmp_path, platform):
+    result, calls = install_gh(tmp_path, platform)
+    assert (result.returncode, calls) == (1, [])
+    assert platform in result.stderr
 
 
 def test_required_image_check_fails_when_a_build_fails():

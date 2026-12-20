@@ -14,8 +14,19 @@
 - [x] **移除 Alpine 釘版修補**（W3-9）：基底換成 Chainguard Python，以 digest 釘選，不再自行升級系統套件。
 - [x] **支援多架構**（W3-8）：amd64 與 arm64 各自在原生 runner 上建置、執行、掃描並產生 SBOM。
 - [x] **更新示範應用的基底映像**（W3-10）：和主映像用同一個基底，CI 也會掃描。
-- [ ] **發出第一個可驗證的版本**（W3-1 到 W3-6）：發行 workflow 與驗證腳本已寫好，尚未用真正的 tag 跑過。
-- [ ] **負面測試**（W3-7）：竄改 wheel 與錯誤的 trusted root 要用 rc.1 的真實產物在 CI 執行；其他 workflow 簽的產物在拋棄式分支驗一次。
+- [x] **實測發行前的檢查**（W3-1）：四個不符條件的 tag 都被擋下，沒有建置或發布任何東西。
+- [ ] **發出第一個可驗證的版本**（W3-1 到 W3-6）：`v0.3.0-rc.1` 已發布，線上與斷網驗證都通過；正式版 `v0.3.0` 尚未發布。
+- [x] **負面測試**（W3-7）：竄改 wheel 與錯誤的 trusted root 用 rc.1 的真實產物在 CI 執行（`scripts/test-verify-release.sh`）；[其他 workflow](https://github.com/yongxinc/rag-inject-scan/actions/runs/50528694055) 與[其他 ref](https://github.com/yongxinc/rag-inject-scan/actions/runs/50528693960) 簽的產物已在拋棄式分支確認會被拒絕。證據見 [evidence/w3-7.md](evidence/w3-7.md)。
 - [ ] **保護發行版**：負面測試完成後，禁止移動或刪除 `v*` tag，並開啟 immutable releases。
+- [ ] **評估在驗證端檢查來源 commit**：評估讓 `verify-release.sh` 檢查 attestation 的來源 commit 是否屬於 `main`，把防線移到攻擊者無法修改的驗證端。先評估，不實作。
 - [ ] **調整評審提示要用新的標註資料量測**：評審提示若要調整，必須用新的標註資料量測，不得用 `benchmarks/judge_eval.yaml` 現有的 30 筆，因為它們的量測結果已經看過。
 - [ ] **評估第二套映像掃描工具**：Trivy 不回報 Wolfi 與 Alpine 尚無修補的漏洞。評估加入另一套工具交叉比對，補足單一掃描器的盲點。
+
+## 維護須知
+
+- **不可刪除或替換 `v0.3.0-rc.1`**：CI 負面測試（`scripts/test-verify-release.sh`）依賴 rc.1 產物，不可刪除或替換 release 與它的檔案，否則 `test` 會失敗。
+- **升級 `gh`**：版本與雜湊只寫在 `scripts/install-gh.sh`，CI 與發行 workflow 共用。
+  1. 看[官方 release](https://github.com/cli/cli/releases) 的更新內容與安全公告，選定版本。
+  2. 下載該版本的 `gh_<版本>_checksums.txt` 與 `gh_<版本>_linux_amd64.tar.gz`，執行 `gh attestation verify gh_<版本>_linux_amd64.tar.gz -R cli/cli`，並確認檔案的 sha256 與清單相同。
+  3. 把 `VERSION` 與 `SHA256` 一起改掉，開 PR。
+  4. CI 的負面測試會比對 `gh` 的錯誤訊息。如果只是措辭改變，更新 `scripts/test-verify-release.sh` 裡的訊息；如果原本該失敗的項目變成通過，就不要升級。

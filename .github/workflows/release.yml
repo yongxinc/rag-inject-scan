@@ -25,6 +25,7 @@ jobs:
           python-version: "3.13.18"
       - run: |
           pip install --require-hashes --only-binary :all: -r requirements-build.lock
+      - run: bash scripts/install-gh.sh
       - env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
@@ -200,6 +201,7 @@ jobs:
         with:
           name: release
           path: release
+      - run: bash scripts/install-gh.sh
       - name: Verify everything before publishing
         env:
           GH_TOKEN: ${{ github.token }}

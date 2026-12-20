@@ -13,8 +13,8 @@ from pathlib import Path
 
 from packaging.version import InvalidVersion, Version
 
-# 只接受 v0.3.0 與 v0.3.0-rc.1 這兩種寫法
-TAG = re.compile(r"v((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-rc\.[1-9]\d*)?)")
+# 只接受 v0.3.0 與 v0.3.0-rc.1 這兩種寫法。scripts/verify-release.sh 用同一套規則，要一起改
+TAG = re.compile(r"v((?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-rc\.[1-9][0-9]*)?)")
 WORKFLOWS = ("ci.yml", "example-scan.yml")
 
 

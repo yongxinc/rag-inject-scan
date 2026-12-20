@@ -38,9 +38,11 @@ while (($#)); do
   esac
   shift
 done
-[[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.([0-9]+))?$ ]] || usage
+# 和 scripts/release_gate.py 的規則相同，要一起改
+number='(0|[1-9][0-9]*)'
+[[ "$tag" =~ ^v($number\.$number\.$number)(-rc\.([1-9][0-9]*))?$ ]] || usage
 # 檔名使用 PEP 440 的寫法：v0.3.0-rc.1 對應 0.3.0rc1
-version="${BASH_REMATCH[1]}${BASH_REMATCH[3]:+rc${BASH_REMATCH[3]}}"
+version="${BASH_REMATCH[1]}${BASH_REMATCH[6]:+rc${BASH_REMATCH[6]}}"
 
 if [[ "$offline" = true ]]; then
   if [[ -z "$dir" || -z "$root" ]]; then usage; fi
@@ -53,15 +55,20 @@ if [[ -z "$dir" ]]; then
   trap 'rm -rf -- "$dir"' EXIT
   gh release download "$tag" --repo "$REPO" --dir "$dir"
 fi
-dir="$(cd "$dir" && pwd)"
+dir="$(cd "$dir" && pwd -P)"
 
 if [[ -n "$root" ]]; then
   if [[ ! -f "$root" ]]; then
     echo "找不到 trusted root：$root" >&2
     exit 2
   fi
-  root="$(cd "$(dirname "$root")" && pwd)/$(basename "$root")"
-  if [[ "$root" = "$dir"/* ]]; then
+  # 連結本身與它指向的檔案，兩者都不能在 release 資料夾裡
+  link="$(cd "$(dirname "$root")" && pwd -P)/$(basename "$root")"
+  if ! root="$(realpath "$root")"; then
+    echo "無法解析 trusted root 的實際路徑，需要 realpath 指令" >&2
+    exit 2
+  fi
+  if [[ "$link" = "$dir"/* || "$root" = "$dir"/* ]]; then
     echo "trusted root 不可放在 release 資料夾裡：它必須由你另外從可信管道取得" >&2
     exit 2
   fi

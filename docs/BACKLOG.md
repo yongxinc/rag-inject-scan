@@ -21,3 +21,12 @@
 - [ ] **評估在驗證端檢查來源 commit**：評估讓 `verify-release.sh` 檢查 attestation 的來源 commit 是否屬於 `main`，把防線移到攻擊者無法修改的驗證端。先評估，不實作。
 - [ ] **調整評審提示要用新的標註資料量測**：評審提示若要調整，必須用新的標註資料量測，不得用 `benchmarks/judge_eval.yaml` 現有的 30 筆，因為它們的量測結果已經看過。
 - [ ] **評估第二套映像掃描工具**：Trivy 不回報 Wolfi 與 Alpine 尚無修補的漏洞。評估加入另一套工具交叉比對，補足單一掃描器的盲點。
+
+## 維護須知
+
+- **不可刪除或替換 `v0.3.0-rc.1`**：CI 負面測試（`scripts/test-verify-release.sh`）依賴 rc.1 產物，不可刪除或替換 release 與它的檔案，否則 `test` 會失敗。
+- **升級 `gh`**：版本與雜湊只寫在 `scripts/install-gh.sh`，CI 與發行 workflow 共用。
+  1. 看[官方 release](https://github.com/cli/cli/releases) 的更新內容與安全公告，選定版本。
+  2. 下載該版本的 `gh_<版本>_checksums.txt` 與 `gh_<版本>_linux_amd64.tar.gz`，執行 `gh attestation verify gh_<版本>_linux_amd64.tar.gz -R cli/cli`，並確認檔案的 sha256 與清單相同。
+  3. 把 `VERSION` 與 `SHA256` 一起改掉，開 PR。
+  4. CI 的負面測試會比對 `gh` 的錯誤訊息。如果只是措辭改變，更新 `scripts/test-verify-release.sh` 裡的訊息；如果原本該失敗的項目變成通過，就不要升級。

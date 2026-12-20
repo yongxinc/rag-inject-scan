@@ -62,6 +62,7 @@ jobs:
       - name: pytest (Python 3.15)
         run: |
           "$RUNNER_TEMP/3.15/bin/pytest" -v
+      - run: bash scripts/install-gh.sh
       - name: Tampered wheel and wrong trusted root must be rejected
         env:
           GH_TOKEN: ${{ github.token }}

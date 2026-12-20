@@ -172,6 +172,31 @@ def test_release_is_verified_before_it_is_published():
     assert verify < publish
 
 
+def test_every_job_that_uses_gh_installs_the_pinned_version_first():
+    uses_gh = re.compile(r"(?m)(^|\s)gh |release_gate\.py|verify-release\.sh")
+    found = set()
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for name, job in load(path)["jobs"].items():
+            runs = [s.get("run", "") for s in job.get("steps", [])]
+            first = next((i for i, r in enumerate(runs) if uses_gh.search(r)), None)
+            if first is not None:
+                found.add((path.name, name))
+                assert "bash scripts/install-gh.sh" in runs[:first], (path.name, name)
+    assert found == {("ci.yml", "test"), ("release.yml", "gate"), ("release.yml", "release")}
+
+
+def test_gh_with_the_wrong_checksum_is_never_installed(tmp_path):
+    log = tmp_path / "sudo.log"
+    fake(tmp_path, "sudo", f"echo \"$*\" >> '{log}'")
+    fake(tmp_path, "sha256sum", 'exec shasum -a 256 "$@"')  # macOS 沒有 sha256sum
+    env = fake(tmp_path, "curl", 'while [[ "$1" != --output ]]; do shift; done; echo tampered > "$2"')
+    command = ["/bin/bash", str(SCRIPTS / "install-gh.sh")]
+    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=60)
+    assert result.returncode != 0
+    assert "FAILED" in result.stdout
+    assert not log.exists()
+
+
 def test_required_image_check_fails_when_a_build_fails():
     """被略過的 job 在 GitHub 算通過，所以彙總 job 必須一律執行並逐一斷言。"""
     job = load(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]["image"]

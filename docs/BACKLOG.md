@@ -18,7 +18,7 @@
 - [x] **發出第一個可驗證的版本**（W3-1 到 W3-6）：`v0.3.0-rc.1` 與 `v0.3.0` 已發布，線上與斷網驗證都通過。
 - [x] **負面測試**（W3-7）：竄改 wheel 與錯誤的 trusted root 用 rc.1 的真實產物在 CI 執行（`scripts/test-verify-release.sh`）；[其他 workflow](https://github.com/yongxinc/rag-inject-scan/actions/runs/50528694055) 與[其他 ref](https://github.com/yongxinc/rag-inject-scan/actions/runs/50528693960) 簽的產物已在拋棄式分支確認會被拒絕。證據見 [evidence/w3-7.md](evidence/w3-7.md)。
 - [x] **開啟 immutable releases**：2026-12-20 在發布 `v0.3.0` 之前開啟。只對開啟後發布的版本有效，所以 `v0.3.0-rc.1` 不受保護。
-- [ ] **限制 `v*` tag**：限制誰能建立，並禁止移動或刪除。
+- [x] **限制 `v*` tag**：2026-12-20 建立兩條 tag 規則：任何人都不能移動或刪除 `v*` tag，只有 repo 管理者能建立。
 - [ ] **評估在驗證端檢查來源 commit**：評估讓 `verify-release.sh` 檢查 attestation 的來源 commit 是否屬於 `main`，把防線移到攻擊者無法修改的驗證端。先評估，不實作。
 - [ ] **調整評審提示要用新的標註資料量測**：評審提示若要調整，必須用新的標註資料量測，不得用 `benchmarks/judge_eval.yaml` 現有的 30 筆，因為它們的量測結果已經看過。
 - [ ] **評估第二套映像掃描工具**：Trivy 不回報 Wolfi 與 Alpine 尚無修補的漏洞。評估加入另一套工具交叉比對，補足單一掃描器的盲點。
@@ -26,6 +26,7 @@
 ## 維護須知
 
 - **不可刪除或替換 `v0.3.0-rc.1`**：CI 負面測試（`scripts/test-verify-release.sh`）依賴 rc.1 產物，不可刪除或替換 release 與它的檔案，否則 `test` 會失敗。
+- **刪除推錯的 `v*` tag**：tag 規則對管理者也有效，要先由管理者暫時停用「v* tags: no move or delete」，刪除後立刻恢復。已發布的版本不可刪除，版本號也不重用。
 - **升級 `gh`**：版本與雜湊只寫在 `scripts/install-gh.sh`，CI 與發行 workflow 共用。
   1. 看[官方 release](https://github.com/cli/cli/releases) 的更新內容與安全公告，選定版本。
   2. 下載該版本的 `gh_<版本>_checksums.txt` 與 `gh_<版本>_linux_amd64.tar.gz`，執行 `gh attestation verify gh_<版本>_linux_amd64.tar.gz -R cli/cli`，並確認檔案的 sha256 與清單相同。

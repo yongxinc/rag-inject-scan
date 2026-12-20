@@ -6,6 +6,13 @@ VERSION=2.108.0
 # 取自官方 release 的 gh_<版本>_checksums.txt，linux_amd64.tar.gz 那一行
 SHA256=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
 
+# 下面下載的是 linux_amd64，其他平台要先停下，不要等到執行 gh 才出錯
+platform="$(uname -s) $(uname -m)"
+if [[ "$platform" != "Linux x86_64" ]]; then
+  echo "install-gh.sh 只支援 Linux x86_64，這裡是 $platform" >&2
+  exit 1
+fi
+
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 name="gh_${VERSION}_linux_amd64"

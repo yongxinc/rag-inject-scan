@@ -23,9 +23,20 @@
 - [ ] **調整評審提示要用新的標註資料量測**：評審提示若要調整，必須用新的標註資料量測，不得用 `benchmarks/judge_eval.yaml` 現有的 30 筆，因為它們的量測結果已經看過。
 - [ ] **評估第二套映像掃描工具**：Trivy 不回報 Wolfi 與 Alpine 尚無修補的漏洞。評估加入另一套工具交叉比對，補足單一掃描器的盲點。
 
+## 第 4 週
+
+- [x] **第 3 週收尾**（W4-1）：負面測試樣本改用 `v0.3.0`，README 的 `gh` 版本改由 `install-gh.sh` 產生。
+- [x] **英文與繁體中文 README、介紹頁**（W4-2、W4-5）：數字由 `benchmarks/` 產生，主張逐條附證據。
+- [ ] **命令列輸出與報告的英文版**：`v0.3.0` 只有繁體中文，英文使用者看不懂報告。
+- [ ] **威脅模型的英文版**：英文 README 目前只有摘要。
+- [ ] **使用者訪談**：由專案負責人依 [GUIDE.md](interviews/GUIDE.md) 進行，結果填入 [FINDINGS.md](interviews/FINDINGS.md)。
+
 ## 維護須知
 
-- **不可刪除或替換 `v0.3.0-rc.1`**：CI 負面測試（`scripts/test-verify-release.sh`）依賴 rc.1 產物，不可刪除或替換 release 與它的檔案，否則 `test` 會失敗。
+- **不可刪除 `v0.3.0` 與 `v0.3.0-rc.1`**：CI 的負面測試、快速上手與示範都使用 `v0.3.0` 的產物。rc.1 是 [W3-7 證據](evidence/w3-7.md)引用的版本，不受 immutable releases 保護，也要保留。
+- **不可刪除 repo 的 attestations**：`docs/evidence/w3-7.md` 的重做步驟需要它們。
+- **更新文件裡的數字**：只改 `benchmarks/` 等來源，再執行 `python scripts/docs_facts.py --write`。新增主張時，README 與介紹頁加上 `claim` 標記，並在 `docs/CLAIMS.md` 補一列證據。
+- **發布新版本時**：README、介紹頁、`scripts/make_demo.py` 與 `scripts/run-quickstart.sh` 都寫明 `v0.3.0`，要一起更新。
 - **刪除推錯的 `v*` tag**：tag 規則對管理者也有效，要先由管理者暫時停用「v* tags: no move or delete」，刪除後立刻恢復。已發布的版本不可刪除，版本號也不重用。
 - **升級 `gh`**：版本與雜湊只寫在 `scripts/install-gh.sh`，CI 與發行 workflow 共用。
   1. 看[官方 release](https://github.com/cli/cli/releases) 的更新內容與安全公告，選定版本。

@@ -47,3 +47,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "tests/**" = ["S101", "S603"]
 # 只以引數陣列呼叫 git 與 gh，不經過 shell
 "scripts/release_gate.py" = ["S603"]
+# 只對 https:// 開頭的網址連線，其他一律先判為失敗
+"scripts/check_links.py" = ["S310"]
+# 執行的是檔案裡寫死的示範指令，沒有外部輸入
+"scripts/make_demo.py" = ["S603"]

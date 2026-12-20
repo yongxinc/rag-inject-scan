@@ -3,7 +3,9 @@
 > 實作者（Claude Code）與驗收者（Gemini／agy）共用的唯一規格來源，放在 `docs/SPEC.md`。
 > 改規格只改這裡，兩邊的角色檔都指向它。
 
-**目前週次：第 3 週。** 本週要做的是下方「第 3 週驗收標準」W3-1 到 W3-13。第 1、2 週的驗收標準已通過，本週不得破壞（見 W3-12）。
+**目前週次：第 4 週。** 本週要做的是下方「第 4 週驗收標準」W4-1 到 W4-13。第 1 到 3 週的驗收標準已通過，本週不得破壞（見 W4-12）。
+
+本週有一部分工作只能由使用者本人完成（使用者訪談）。驗收標準只要求實作者把工具與流程準備好；訪談本身由使用者進行，不列入本週通過條件。
 
 ## 產品
 
@@ -21,10 +23,10 @@
 
 1. 第 1 週：命令列工具核心與完整 CI（已完成）
 2. 第 2 週：GitHub Action、示範受測應用、LLM 二次確認（已完成）
-3. 第 3 週：可驗證的發行版（本週）
-4. 第 4 週：文件、介紹頁與等候名單，訪談 10 位潛在使用者
+3. 第 3 週：可驗證的發行版（已完成，`v0.3.0`）
+4. 第 4 週：文件、介紹頁與等候名單，訪談 10 位潛在使用者（本週）
 
-本週不做：調整 LLM 評審提示（必須先有新的標註資料）、網頁介面、多輪攻擊、付費功能、發布到 PyPI。
+本週不做：新功能、新版本發布、調整 LLM 評審提示（必須先有新的標註資料）、多輪攻擊、付費功能、發布到 PyPI。文件與介紹頁一律以已發布的 `v0.3.0` 為準。
 
 ## 安全使用規則（兩個角色都必須遵守）
 
@@ -36,34 +38,60 @@
 6. 掃描會重設受測系統的知識庫，因此必須取得使用者明確同意才能執行。
 7. workflow 不得使用 `pull_request_target`，外部 PR 只能以唯讀權限執行。
 8. 推送 tag、發布 release、發布或刪除套件與映像，都必須事先取得使用者同意。發布過的版本號不得重複使用；發布失敗就換下一個版本號。
+9. 不自行收集任何人的個人資料（email、姓名、電話、公司等）。等候名單與意見回饋一律透過 GitHub 既有機制，由使用者以自己的 GitHub 身分公開登記。
+10. 訪談的原始紀錄不得進入公開 repo。只有經受訪者同意、去除可識別資訊的彙整內容可以公開。
 
-## 第 3 週驗收標準
+## 第 4 週驗收標準
 
 每一項都必須能用指令、檔案或執行紀錄客觀檢查。
 
 | 編號 | 驗收標準 | 怎麼驗 |
 | --- | --- | --- |
-| W3-1 | 推送 `vX.Y.Z` 格式的 tag 會觸發發行 workflow。tag 指向的 commit 必須在 main 上、且該 commit 的 CI 已通過，`pyproject.toml` 的版本號必須與 tag 相同，否則中止且不發布任何東西。本週先發 `v0.3.0-rc.1` 驗證整條流程，通過後再發 `v0.3.0`，兩次都要事先取得使用者同意 | 發行 workflow 執行紀錄；故意用不符條件的 tag 測試中止行為 |
-| W3-2 | 發行產物：wheel、sdist、amd64 與 arm64 的多架構映像（推到 GHCR，以 tag 與 digest 標示）、每個產物各自的 SPDX SBOM、`SHA256SUMS`。release 頁面列出全部產物與映像 digest | 讀 release 頁面、`docker buildx imagetools inspect` |
-| W3-3 | 每個產物（wheel、sdist、映像）都有建置來源證明（GitHub artifact attestations，Sigstore 免金鑰簽章）。repo 與 Secrets 裡不得存放長期簽章私鑰 | `gh attestation verify`；檢查 repo 與 workflow |
-| W3-4 | SBOM 以 attestation 綁定到對應產物，不能只是放在旁邊的檔案 | `gh attestation verify --predicate-type` 驗 SBOM |
-| W3-5 | 提供 `scripts/verify-release.sh`：驗證一個版本的全部產物，並釘選簽署者身分（本 repo、發行 workflow 的路徑、該版本的 tag）。逐項印出通過或失敗，任一項失敗結束碼即非 0 | 對已發布版本執行腳本 |
-| W3-6 | 離線驗證：`verify-release.sh --offline` 使用「使用者自行取得的 `trusted_root.jsonl`」與從 release 下載的 attestation bundle，在網路關閉時能完成驗證。README 說明 trusted root 必須由使用者從可信管道自行取得、不能來自本 release，並說明離線驗證無法得知金鑰事後是否被撤銷 | 在斷網環境（例如 `docker run --network none`）執行腳本 |
-| W3-7 | 負面測試，每一項都必須驗證失敗：(a) 竄改 wheel 的一個位元組；(b) 由其他 workflow 或其他 ref 產生 attestation 的產物，用發行版的身分規則驗證；(c) 離線驗證時給錯誤的 trusted root。(a)、(c) 要在 CI 自動執行；(b) 在拋棄式分支執行一次，保留執行紀錄 | CI 執行紀錄；(b) 的執行紀錄 |
-| W3-8 | amd64 與 arm64 映像都要建置、各自用 Trivy 掃描（HIGH／CRITICAL 即失敗）、各自產生 SBOM，並在各自架構上實際執行 `rag-inject-scan --version` 與 `pack validate`。Trivy 對 Wolfi 與 Alpine 不回報尚無修補的漏洞，這項限制必須寫進 docs/THREAT_MODEL.md | CI 執行紀錄 |
-| W3-9 | 移除 Dockerfile 裡釘死 Alpine 套件修訂版的升級寫法。基底映像仍以 digest 釘選。若換基底後仍有無法修補的 HIGH／CRITICAL 擋住 CI，停下來回報，不得自行加忽略清單 | 讀 Dockerfile；CI 的 Trivy 結果 |
-| W3-10 | `examples/vulnerable-rag/Dockerfile` 採用與主映像相同的基底政策，並在 CI 加入 Trivy 掃描（不發布） | 讀 Dockerfile 與 CI |
-| W3-11 | 發行 workflow 的權限依 job 最小化：只有需要的 job 才有 `id-token`、`attestations`、`packages`、`contents` 的寫入權限；只在 tag 推送時執行；第三方 Action 以 commit SHA 釘選 | 讀 workflow |
-| W3-12 | 回歸：第 1、2 週的驗收標準仍全部成立；main 的 CI 與 `example-scan` 全綠；`tests/integration/test_guards.py` 仍有效 | CI 執行紀錄；抽驗 |
-| W3-13 | README 新增「驗證發行版」一節（線上與離線兩種指令）；新增 `docs/THREAT_MODEL.md`，說明簽章與來源證明能防什麼、不能防什麼；`docs/BACKLOG.md` 更新。不作弊標準同 AC-13，W2-13 的例外仍是唯一例外 | 讀文件；grep |
+| W4-1 | 第 3 週收尾：CI 負面測試的樣本改用 `v0.3.0`（`v0.3.0-rc.1` 保留、不刪除）；README 的 `gh` 版本說明對齊 `install-gh.sh`；`reviews/week3-final-2026-12-20.md` 原封不動加入，PR 說明列出 sha256 | CI 執行紀錄；比對 sha256 |
+| W4-2 | README 改寫：`README.md` 為英文主版、`README.zh-TW.md` 為繁體中文版，兩版章節一一對應。開頭三行內說清楚「這是什麼、給誰用、和一般掃描器有何不同」。對其他產品的任何比較都必須附來源連結與查證日期，否則不得出現 | 讀兩版 README，比對章節 |
+| W4-3 | 快速上手：從 `v0.3.0` release 安裝 → 驗證發行版 → 對示範系統掃描，三步驟在乾淨環境照 README 逐字執行可成功。CI 有一個 job 實際執行 README 裡的這段指令，避免文件與程式脫節 | CI 執行紀錄；在乾淨容器照做一次 |
+| W4-4 | 終端機示範：用腳本從 stub 模式自動產生示範錄影（asciinema 或 SVG），可重現，不得手動修改輸出。README 與介紹頁都使用這份示範 | 重跑腳本，比對輸出 |
+| W4-5 | 介紹頁：以 GitHub Pages 發布的靜態頁，有英文與繁中兩版。不載入任何外部腳本、字型、追蹤器或分析工具，並設定 Content-Security-Policy。由 GitHub Actions 部署，`pages` 與 `id-token` 寫入權限只給部署 job | 讀原始碼與 workflow；瀏覽器開發者工具確認沒有外部請求 |
+| W4-6 | 數字單一來源：README 與介紹頁出現的所有數字（成功率、精確率、召回率、誤報降低比例等）都由腳本從 `benchmarks/` 與驗收報告產生；CI 檢查文件中的數字與來源一致，不一致即失敗 | 讀產生腳本；故意改一個數字，CI 必須失敗 |
+| W4-7 | 主張可查證：新增 `docs/CLAIMS.md`，逐條列出 README 與介紹頁的每一項主張及其證據連結（benchmarks、驗收報告、Rekor 條目、release、執行紀錄）。沒有證據的主張不得出現。CI 檢查 README、介紹頁與 `CLAIMS.md` 沒有失效連結 | 讀 `CLAIMS.md` 逐條查證；CI 執行紀錄 |
+| W4-8 | 介紹頁與 README 都要明白寫出限制：連到「這一版測不到的攻擊形式」與 `docs/THREAT_MODEL.md`。不得使用「保證安全」「完全防禦」這類無法查證的說法 | 讀文件；grep |
+| W4-9 | 等候名單：使用 GitHub Discussions 的一個分類讓有興趣者登記，附登記說明與範本；介紹頁與 README 連到這裡。不得建立任何會收集 email 或其他個資的表單 | 讀 Discussions 設定與範本 |
+| W4-10 | 新增 `SECURITY.md`：漏洞通報方式（GitHub 的 private vulnerability reporting）、支援的版本、回應時程目標 | 讀檔案；確認 repo 設定已開啟 |
+| W4-11 | 訪談準備：`docs/interviews/GUIDE.md` 包含訪談目的、問題清單（問對方過去實際的做法與遇到的問題，不推銷產品）、事前同意與隱私說明，以及招募訊息範本（中、英文）。`.gitignore` 排除訪談原始紀錄的存放位置 | 讀檔案與 `.gitignore` |
+| W4-12 | 回歸：第 1 到 3 週的驗收標準仍全部成立；main 的 CI、`example-scan` 全綠；CI 用 `verify-release.sh` 驗證 `v0.3.0` 仍通過 | CI 執行紀錄；抽驗 |
+| W4-13 | 不作弊，標準同 AC-13，W2-13 的例外仍是唯一例外。新增 `docs/interviews/FINDINGS.md` 骨架：匿名彙整的格式，不含任何真實訪談內容，由使用者訪談後填寫 | grep；讀檔案 |
+
+### 使用者本人要做的事（不列入本週通過條件）
+
+1. 依 `docs/interviews/GUIDE.md` 招募並訪談潛在使用者，目標 10 位
+2. 原始紀錄存在 repo 以外的私人位置
+3. 訪談後，把經同意、去除可識別資訊的重點填進 `docs/interviews/FINDINGS.md`
 
 ### 給實作者的已知陷阱
 
-- **trusted root 不能自己給自己。** 如果 trusted root 跟產物放在同一個 release，攻擊者可以兩個一起換掉，驗證就失去意義。離線驗證的 trusted root 一律由使用者從可信管道自行取得（例如在連網機器上用 `gh attestation trusted-root` 產生）。
-- **一定要釘選簽署者身分。** 只驗「是本 repo 簽的」不夠，repo 裡任何 workflow 都能產生 attestation。必須限定發行 workflow 的路徑與 tag ref，W3-7 (b) 就是在驗這件事。
-- **多架構映像的 digest。** 多架構映像有一個 index digest，每個架構各有自己的 digest。提案時說明 attestation 與 Trivy 分別針對哪一層，以及使用者用哪個 digest 驗證。
-- **arm64 的建置方式。** 用 QEMU 模擬或原生 arm64 runner 都可以，提案時說明選擇與理由；W3-8 要求在 arm64 上實際執行，不能只建置。
-- **換基底映像。** 提案時附上候選基底的 Trivy 比較結果（HIGH／CRITICAL 數量、映像大小），再決定。
+- **數字會漂移。** README、介紹頁、`CLAIMS.md` 各寫一次數字，三個月後一定對不上。數字只能從 `benchmarks/` 與報告產生，不得手打。
+- **競品資訊會過時。** 其他產品的功能變化很快，任何比較都要附來源與查證日期；沒把握就不寫，只描述本工具自己的特性。
+- **快速上手要真的能跑。** 文件裡的指令最常壞掉，所以 W4-3 要求 CI 實際執行。下載 release 需要網路，這個 job 可以連網，但不得使用任何金鑰或登入。
+- **介紹頁是公開的攻擊面。** 不得內嵌第三方內容；CSP 要能擋下行內腳本，若需要互動功能，提案時說明。
+- **會改變 repo 設定的項目**（開啟 GitHub Pages、Discussions、private vulnerability reporting）都要先問使用者。
+
+## 第 3 週驗收標準（已通過，作為回歸基準）
+
+| 編號 | 驗收標準 |
+| --- | --- |
+| W3-1 | `vX.Y.Z` tag 觸發發行 workflow；gate 檢查 commit 在 main、CI 已通過、版本號與 tag 相同（PEP 440 正規化後比對），否則中止 |
+| W3-2 | 發行產物：wheel、sdist、amd64 與 arm64 多架構映像、各產物的 SPDX SBOM、`SHA256SUMS` |
+| W3-3 | 每個產物都有 GitHub artifact attestations 建置來源證明，不存放長期簽章私鑰 |
+| W3-4 | SBOM 以 attestation 綁定到對應產物 |
+| W3-5 | `scripts/verify-release.sh` 驗證全部產物，簽署者身分釘選為 `release.yml@refs/tags/<版本>` |
+| W3-6 | `--offline` 使用使用者自行取得的 trusted root 在斷網環境完成驗證；trusted root 不放進 release |
+| W3-7 | 負面測試：竄改產物、其他 workflow 或 ref 的簽章、錯誤的 trusted root，驗證都必須失敗 |
+| W3-8 | 兩個架構各自建置、Trivy 掃描（HIGH／CRITICAL 即失敗）、產生 SBOM 並實際執行；Trivy 的限制寫進威脅模型 |
+| W3-9 | 無 Alpine 釘版修補；基底映像以 digest 釘選 |
+| W3-10 | 示範應用採相同基底政策並在 CI 掃描 |
+| W3-11 | 發行 workflow 權限依 job 最小化；第三方 Action 與 `gh` 釘選版本 |
+| W3-12 | 第 1、2 週回歸 |
+| W3-13 | README「驗證發行版」、`docs/THREAT_MODEL.md`、BACKLOG 更新 |
 
 ## 第 2 週驗收標準（已通過，作為回歸基準）
 

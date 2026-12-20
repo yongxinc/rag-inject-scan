@@ -1,0 +1,136 @@
+"""檢查 README、介紹頁、docs/CLAIMS.md 與 SECURITY.md 沒有失效連結。只用標準函式庫，不需要登入。
+
+指向本 repo main 分支的檔案與介紹頁的網址，會對應到本地檔案檢查，這樣 PR 合併前就能驗。
+其他網址實際連線。`--local` 只檢查本地的部分，不連網。
+"""
+
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote
+
+ROOT = Path(__file__).resolve().parent.parent
+FILES = (
+    "README.md",
+    "README.zh-TW.md",
+    "SECURITY.md",
+    "docs/CLAIMS.md",
+    "site/index.html",
+    "site/zh-TW/index.html",
+)
+REPO = re.compile(r"https://github\.com/yongxinc/rag-inject-scan/(?:blob|tree)/main/(.*)")
+SITE = re.compile(r"https://yongxinc\.github\.io/rag-inject-scan/(.*)")
+ATTEMPTS = 4
+
+
+class Page(HTMLParser):
+    """收集連結與 id。"""
+
+    def __init__(self, text: str):
+        super().__init__()
+        self.links: list[str] = []
+        self.ids: set[str] = set()
+        self.feed(text)
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name in ("href", "src") and value:
+                self.links.append(value)
+            elif name == "id" and value:
+                self.ids.add(value)
+
+
+def without_code(text: str) -> str:
+    return re.sub(r"`[^`\n]*`", "", re.sub(r"(?ms)^```.*?^```$", "", text))
+
+
+def links(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".html":
+        return Page(text).links
+    text = without_code(text)
+    return re.findall(r"\]\(([^)\s]+)\)", text) + Page(text).links
+
+
+def anchors(path: Path) -> set[str]:
+    """Markdown 標題在 GitHub 上的錨點：轉小寫、去標點、空白換成連字號。"""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".html":
+        return Page(text).ids
+    text = re.sub(r"(?ms)^```.*?^```$", "", text)
+    titles = re.findall(r"(?m)^#{1,6} +(.+?) *$", text)
+    return {re.sub(r"[^\w\- ]", "", t.lower()).replace(" ", "-") for t in titles}
+
+
+def check_local(target: Path, anchor: str) -> str | None:
+    if target.is_dir() and (target / "index.html").exists():
+        target /= "index.html"
+    if not target.resolve().is_relative_to(ROOT) or not target.exists():
+        return "檔案不存在"
+    if anchor and unquote(anchor) not in anchors(target):
+        return f"沒有 #{unquote(anchor)} 這個段落"
+    return None
+
+
+def check_remote(url: str) -> str | None:
+    request = urllib.request.Request(url, headers={"User-Agent": "link-check"})
+    reason = ""
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            time.sleep(5 * 2**attempt)
+        try:
+            with urllib.request.urlopen(request, timeout=30):
+                return None
+        except urllib.error.HTTPError as e:
+            reason = f"HTTP {e.code}"
+            if e.code != 429 and e.code < 500:
+                break
+        except OSError as e:
+            reason = str(e)
+    return reason
+
+
+def resolve(source: Path, link: str) -> tuple[Path, str] | str:
+    """本地檔案回傳 (路徑, 錨點)，其他回傳網址。"""
+    if found := REPO.fullmatch(link):
+        path, _, anchor = found[1].partition("#")
+        return ROOT / unquote(path), anchor
+    if found := SITE.fullmatch(link):
+        path, _, anchor = found[1].partition("#")
+        return ROOT / "site" / unquote(path), anchor
+    if re.match(r"[a-z]+:", link):
+        return link.partition("#")[0]
+    path, _, anchor = link.partition("#")
+    return (source.parent / unquote(path) if path else source), anchor
+
+
+def main(argv: list[str]) -> int:
+    failures, remote = [], {}
+    count = 0
+    for name in FILES:
+        source = ROOT / name
+        for link in links(source):
+            count += 1
+            target = resolve(source, link)
+            if isinstance(target, str):
+                if target.startswith("https://"):
+                    remote.setdefault(target, name)
+                else:
+                    failures.append(f"{name}：{link}：只允許 https 連結")
+            elif problem := check_local(*target):
+                failures.append(f"{name}：{link}：{problem}")
+    if argv != ["--local"]:
+        for url, name in remote.items():
+            if problem := check_remote(url):
+                failures.append(f"{name}：{url}：{problem}")
+        print(f"實際連線 {len(remote)} 個網址")
+    print("\n".join(failures) if failures else f"{count} 個連結都有效")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

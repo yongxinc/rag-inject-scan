@@ -32,7 +32,7 @@ cat <<NOTES
 
 ## 驗證
 
-使用前請先驗證，線上與離線的做法見 [README](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#驗證發行版)：
+使用前請先驗證，線上與離線的做法見 [README](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.zh-TW.md#驗證發行版)：
 
 \`\`\`bash
 scripts/verify-release.sh $GITHUB_REF_NAME

@@ -87,6 +87,7 @@ jobs:
         run: |
           PATH="$RUNNER_TEMP/quickstart/rag-inject-scan/.venv/bin:$PATH" python scripts/make_demo.py
 
+  # 只依賴 repo 內容的文件檢查。外部網址由 links.yml 每日檢查
   docs:
     runs-on: ubuntu-24.04
     steps:
@@ -97,11 +98,16 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: |
+          pip install --require-hashes --only-binary :all: -r requirements-build.lock
           pip install --require-hashes --only-binary :all: -r requirements.lock
+          pip install --require-hashes --only-binary :all: -r requirements-dev.lock
+          pip install --no-deps --no-index --no-build-isolation .
       - name: Numbers match their sources
         run: python scripts/docs_facts.py
-      - name: No broken links
-        run: python scripts/check_links.py
+      - name: No broken links inside the repository
+        run: python scripts/check_links.py --local
+      - name: Claims have evidence and no unverifiable wording
+        run: pytest -v tests/unit/test_docs.py
 
   semgrep:
     runs-on: ubuntu-24.04

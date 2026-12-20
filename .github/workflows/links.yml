@@ -1,0 +1,23 @@
+# 外部網址會因為對方網站故障或改版而失效，和 PR 的內容無關，所以不在 PR 檢查，改為每日檢查。
+# repo 內的檔案與 site/ 的連結由 ci.yml 的 docs job 檢查。
+name: External links
+
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links-external:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.18"
+      - run: python scripts/check_links.py --external

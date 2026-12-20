@@ -160,6 +160,26 @@ def test_broken_links_are_found(tmp_path, monkeypatch, capsys):
     assert "#title" not in out
 
 
+def test_only_the_external_mode_connects(monkeypatch):
+    urls = []
+    monkeypatch.setattr(check_links, "check_remote", urls.append)
+    monkeypatch.setattr(check_links, "check_local", lambda *_: "壞掉")
+    assert check_links.main(["--local"]) == 1 and not urls
+    assert check_links.main(["--external"]) == 0
+    assert urls and all(url.startswith("https://") for url in urls)
+    monkeypatch.setattr(check_links, "check_remote", lambda _: "HTTP 404")
+    assert check_links.main(["--external"]) == 1
+    assert check_links.main(["--typo"]) == 2
+
+
+def test_external_links_are_not_checked_on_pull_requests():
+    workflow = load(ROOT / ".github/workflows/links.yml")
+    assert set(workflow["on"]) == {"schedule", "workflow_dispatch"}
+    assert "--external" in str(workflow["jobs"]["links-external"])
+    commands = [s.get("run", "") for s in load(ROOT / ".github/workflows/ci.yml")["jobs"]["docs"]["steps"]]
+    assert [c for c in commands if "check_links" in c] == ["python scripts/check_links.py --local"]
+
+
 # --- 介紹頁 ---
 
 CSP = "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"

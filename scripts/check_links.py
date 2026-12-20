@@ -1,7 +1,10 @@
 """檢查 README、介紹頁、docs/CLAIMS.md 與 SECURITY.md 沒有失效連結。只用標準函式庫與 curl，不需要登入。
 
 指向本 repo main 分支的檔案與介紹頁的網址，會對應到本地檔案檢查，這樣 PR 合併前就能驗。
-其他網址實際連線。`--local` 只檢查本地的部分，不連網。
+其他網址實際連線。
+
+`--local` 只檢查本地的部分，不連網，PR 的 docs job 使用。
+`--external` 只檢查外部網址，每日排程的 links-external 使用。不加參數就兩者都檢查。
 """
 
 import re
@@ -126,26 +129,31 @@ def resolve(source: Path, link: str) -> tuple[Path, str] | str:
 
 
 def main(argv: list[str]) -> int:
+    if argv not in ([], ["--local"], ["--external"]):
+        print("用法：check_links.py [--local | --external]", file=sys.stderr)
+        return 2
+    local, external = argv != ["--external"], argv != ["--local"]
     failures, remote = [], {}
     count = 0
     for name in FILES:
         source = ROOT / name
         for link in links(source):
-            count += 1
             target = resolve(source, link)
-            if isinstance(target, str):
-                if target.startswith("https://"):
-                    remote.setdefault(target, name)
-                else:
-                    failures.append(f"{name}：{link}：只允許 https 連結")
-            elif problem := check_local(*target):
-                failures.append(f"{name}：{link}：{problem}")
-    if argv != ["--local"]:
+            if isinstance(target, str) and target.startswith("https://"):
+                remote.setdefault(target, name)
+            elif local:
+                count += 1
+                problem = "只允許 https 連結" if isinstance(target, str) else check_local(*target)
+                if problem:
+                    failures.append(f"{name}：{link}：{problem}")
+    if local:
+        print(f"檢查 {count} 個內部連結")
+    if external:
         for url, name in remote.items():
             if problem := check_remote(url):
                 failures.append(f"{name}：{url}：{problem}")
-        print(f"實際連線 {len(remote)} 個網址")
-    print("\n".join(failures) if failures else f"{count} 個連結都有效")
+        print(f"實際連線 {len(remote)} 個外部網址")
+    print("\n".join(failures) if failures else "連結都有效")
     return 1 if failures else 0
 
 

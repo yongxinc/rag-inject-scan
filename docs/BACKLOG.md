@@ -36,6 +36,7 @@
 - **不可刪除 `v0.3.0` 與 `v0.3.0-rc.1`**：CI 的負面測試、快速上手與示範都使用 `v0.3.0` 的產物。rc.1 是 [W3-7 證據](evidence/w3-7.md)引用的版本，不受 immutable releases 保護，也要保留。
 - **不可刪除 repo 的 attestations**：`docs/evidence/w3-7.md` 的重做步驟需要它們。
 - **更新文件裡的數字**：只改 `benchmarks/` 等來源，再執行 `python scripts/docs_facts.py --write`。新增主張時，README 與介紹頁加上 `claim` 標記，並在 `docs/CLAIMS.md` 補一列證據。
+- **外部連結失效時**：`links.yml` 每天檢查一次，失敗不會擋 PR。到 Actions 的「External links」看是哪個網址，修好後用 Run workflow 重跑。repo 連續 60 天沒有活動時，GitHub 會自動停用排程，要到同一頁重新啟用。
 - **發布新版本時**：README、介紹頁、`scripts/make_demo.py` 與 `scripts/run-quickstart.sh` 都寫明 `v0.3.0`，要一起更新。
 - **刪除推錯的 `v*` tag**：tag 規則對管理者也有效，要先由管理者暫時停用「v* tags: no move or delete」，刪除後立刻恢復。已發布的版本不可刪除，版本號也不重用。
 - **升級 `gh`**：版本與雜湊只寫在 `scripts/install-gh.sh`，CI 與發行 workflow 共用。

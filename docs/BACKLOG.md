@@ -16,7 +16,7 @@
 - [x] **更新示範應用的基底映像**（W3-10）：和主映像用同一個基底，CI 也會掃描。
 - [x] **實測發行前的檢查**（W3-1）：四個不符條件的 tag 都被擋下，沒有建置或發布任何東西。
 - [ ] **發出第一個可驗證的版本**（W3-1 到 W3-6）：`v0.3.0-rc.1` 已發布，線上與斷網驗證都通過；正式版 `v0.3.0` 尚未發布。
-- [x] **負面測試**（W3-7）：竄改 wheel 與錯誤的 trusted root 用 rc.1 的真實產物在 CI 執行（`scripts/test-verify-release.sh`）；[其他 workflow](https://github.com/yongxinc/rag-inject-scan/actions/runs/50528694055) 與[其他 ref](https://github.com/yongxinc/rag-inject-scan/actions/runs/50528693960) 簽的產物已在拋棄式分支確認會被拒絕。
+- [x] **負面測試**（W3-7）：竄改 wheel 與錯誤的 trusted root 用 rc.1 的真實產物在 CI 執行（`scripts/test-verify-release.sh`）；[其他 workflow](https://github.com/yongxinc/rag-inject-scan/actions/runs/50528694055) 與[其他 ref](https://github.com/yongxinc/rag-inject-scan/actions/runs/50528693960) 簽的產物已在拋棄式分支確認會被拒絕。證據見 [evidence/w3-7.md](evidence/w3-7.md)。
 - [ ] **保護發行版**：負面測試完成後，禁止移動或刪除 `v*` tag，並開啟 immutable releases。
 - [ ] **評估在驗證端檢查來源 commit**：評估讓 `verify-release.sh` 檢查 attestation 的來源 commit 是否屬於 `main`，把防線移到攻擊者無法修改的驗證端。先評估，不實作。
 - [ ] **調整評審提示要用新的標註資料量測**：評審提示若要調整，必須用新的標註資料量測，不得用 `benchmarks/judge_eval.yaml` 現有的 30 筆，因為它們的量測結果已經看過。

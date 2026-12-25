@@ -1,0 +1,43 @@
+# 檔名必須和 Discussions 分類的 slug 相同（waitlist），GitHub 才會套用。
+# 不可加入 email、姓名、電話、公司等欄位：等候名單不收集個人資料。
+title: "[Waitlist] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for your interest. **This post is public** and linked to your GitHub account.
+        Please do not write an email address, a phone number, your company's name or any other personal data. To get updates, subscribe to this repository or to your own post.
+
+        謝謝你的關注。**這篇貼文是公開的**，並會顯示你的 GitHub 帳號。
+        請不要填寫 email、電話、公司名稱或其他個人資料。想收到更新，請訂閱這個 repo 或你自己的貼文。
+  - type: dropdown
+    id: use
+    attributes:
+      label: Where would you use it?／你會在哪裡使用？
+      options:
+        - On my own machine／自己的電腦
+        - In CI／CI
+        - In an offline environment／離線環境
+        - Not sure yet／還不確定
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you check your RAG system for prompt injection today?／你現在怎麼檢查 RAG 系統的提示注入問題？
+      description: '"We do not" is a useful answer too. Do not include confidential details.／「沒有檢查」也是有用的答案。請不要寫機密內容。'
+    validations:
+      required: false
+  - type: textarea
+    id: need
+    attributes:
+      label: What would make this tool useful to you?／這個工具要做到什麼，對你才有用？
+    validations:
+      required: false
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Before you post／送出前
+      options:
+        - label: I understand that this post is public, and I have not included personal data.／我了解這篇貼文是公開的，而且沒有填寫個人資料。
+          required: true

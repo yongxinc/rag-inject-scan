@@ -8,3 +8,7 @@ build/
 /reports/
 .env
 .DS_Store
+.vscode/
+# 訪談原始紀錄不可進入 repo，這裡只是最後一道防線，請存在 repo 以外
+docs/interviews/raw/
+interviews-private/

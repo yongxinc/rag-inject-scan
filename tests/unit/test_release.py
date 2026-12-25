@@ -232,7 +232,12 @@ def test_every_job_that_uses_gh_installs_the_pinned_version_first():
             if first is not None:
                 found.add((path.name, name))
                 assert "bash scripts/install-gh.sh" in runs[:first], (path.name, name)
-    assert found == {("ci.yml", "test"), ("release.yml", "gate"), ("release.yml", "release")}
+    assert found == {
+        ("ci.yml", "test"),
+        ("ci.yml", "quickstart"),
+        ("release.yml", "gate"),
+        ("release.yml", "release"),
+    }
 
 
 def install_gh(tmp_path, platform):
@@ -304,7 +309,7 @@ def test_image_python_version_is_tested_and_documented():
     expected = re.search(r"^EXPECTED=(.+)$", (SCRIPTS / "check-image-python.sh").read_text("utf-8"), re.M)[1]
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8")
     assert f"/{expected}/bin/pytest" in ci
-    assert f"映像內是 Python {expected}" in (ROOT / "README.md").read_text("utf-8")
+    assert f"python.image -->{expected}<!--" in (ROOT / "README.md").read_text("utf-8")
 
 
 def test_both_images_share_the_same_base():

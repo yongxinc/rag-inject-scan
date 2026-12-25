@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# W3-7 (a)(c)：用 v0.3.0-rc.1 的真實產物，在斷網容器裡測試 verify-release.sh。
+# W3-7 (a)(c)：用 v0.3.0 的真實產物，在斷網容器裡測試 verify-release.sh。
 # 原檔必須通過；竄改過的 wheel 與錯誤的 trusted root 必須失敗，而且失敗的項目要完全符合預期。
 set -euo pipefail
 
-TAG=v0.3.0-rc.1
+TAG=v0.3.0
 # 釘死樣本：release 的檔案若被換掉，在這裡就會停下
-SUMS_SHA256=94cc75277ec20d9c56dd562dacf5253af9df0c3cbd0cdd340cb9e0060c2afd52
-WHEEL=rag_inject_scan-0.3.0rc1-py3-none-any.whl
+SUMS_SHA256=7f1bccdc271ec9cd0f1848ccc2e6cb8ac0e5f61340e3942022b803d17a6c8839
+WHEEL=rag_inject_scan-0.3.0-py3-none-any.whl
 UBUNTU=ubuntu@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 
 scripts="$(cd "$(dirname "$0")" && pwd -P)"

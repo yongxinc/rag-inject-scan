@@ -1,4 +1,4 @@
-"""檢查 README、介紹頁、docs/CLAIMS.md 與 SECURITY.md 沒有失效連結。只用標準函式庫與 curl，不需要登入。
+"""檢查 README、介紹頁、SECURITY.md 與 docs/ 裡主要文件沒有失效連結。只用標準函式庫與 curl，不需要登入。
 
 指向本 repo main 分支的檔案與介紹頁的網址，會對應到本地檔案檢查，這樣 PR 合併前就能驗。
 其他網址實際連線。
@@ -20,6 +20,9 @@ FILES = (
     "README.zh-TW.md",
     "SECURITY.md",
     "docs/CLAIMS.md",
+    "docs/THREAT_MODEL.md",
+    "docs/BACKLOG.md",
+    "docs/interviews/GUIDE.md",
     "site/index.html",
     "site/zh-TW/index.html",
 )

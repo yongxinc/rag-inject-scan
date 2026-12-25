@@ -39,7 +39,7 @@ repo 與 Secrets 裡沒有簽章私鑰。每次簽章都用當次核發的短期
 - **GitHub 或 Sigstore 被入侵。** 兩者都是信任的起點。
 - **你的 trusted root、驗證腳本或 `gh` 被換掉。** 驗證結果會失去意義，所以要從可信管道分開取得。
 - **離線時的事後撤銷。** 離線環境不知道憑證、金鑰或版本後來是否出事。請定期更新 trusted root，並在能連網時重驗。
-- **還沒被發現，或資料庫沒有收錄的漏洞。** Trivy 通過只代表當時的資料庫沒有 HIGH 或 CRITICAL。映像以 Wolfi 為基底，而 Trivy [不會列出 Wolfi 尚無修補的漏洞](https://trivy.dev/dev/docs/coverage/os/wolfi)（Alpine 也一樣），所以 **0 筆不等於沒有尚未修補的漏洞**。發行後新公布的漏洞也不會反映在舊版本上。
+- **還沒被發現，或資料庫沒有收錄的漏洞。** Trivy 通過只代表當時的資料庫沒有 HIGH 或 CRITICAL。映像以 Wolfi 為基底，而 Trivy [不會列出 Wolfi 尚無修補的漏洞](https://trivy.dev/docs/latest/coverage/os/wolfi/)（Alpine 也一樣），所以 **0 筆不等於沒有尚未修補的漏洞**。發行後新公布的漏洞也不會反映在舊版本上。
 - **GHCR 的映像標籤被重新推送。** Immutable releases 只鎖定 release 的檔案與 git tag，不保護 GHCR 映像標籤。有套件寫入權限的人，理論上可以把 `v0.3.0` 這類標籤重新推送成別的映像。緩解方式：發行流程的推送腳本拒絕覆蓋既有標籤，而使用者應以 index digest 拉取與驗證，不要依賴標籤。推送腳本只管得到我們自己的發行流程，擋不住直接推送的人。
 - **SBOM 的完整性。** SBOM 由 Syft 產生，只列出它認得的元件。wheel 與 sdist 的 SBOM 描述依本 repo 的 lock 安裝後的環境；你若用其他方式安裝，實際的相依版本可能不同。
 

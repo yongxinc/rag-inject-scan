@@ -23,10 +23,19 @@
 - [ ] **調整評審提示要用新的標註資料量測**：評審提示若要調整，必須用新的標註資料量測，不得用 `benchmarks/judge_eval.yaml` 現有的 30 筆，因為它們的量測結果已經看過。
 - [ ] **評估第二套映像掃描工具**：Trivy 不回報 Wolfi 與 Alpine 尚無修補的漏洞。評估加入另一套工具交叉比對，補足單一掃描器的盲點。
 
-## 第 4 週
+## 第 4 週（已完成）
+
+第 4 週的 W4-1 到 W4-13 已由 [PR #8](https://github.com/yongxinc/rag-inject-scan/pull/8) 合併，獨立驗收報告見 [week4-2026-12-25.md](../reviews/week4-2026-12-25.md)。
 
 - [x] **第 3 週收尾**（W4-1）：負面測試樣本改用 `v0.3.0`，README 的 `gh` 版本改由 `install-gh.sh` 產生。
 - [x] **英文與繁體中文 README、介紹頁**（W4-2、W4-5）：數字由 `benchmarks/` 產生，主張逐條附證據。
+- [x] **合併後補驗**（2026-12-25，`main` 的 `29a6063`）：驗收報告標為「無法驗證（待合併）」的 4 項。
+  - **介紹頁部署**（W4-5）：[Pages 部署](https://github.com/yongxinc/rag-inject-scan/actions/runs/51718792546)成功，正式網址的 `demo.svg` 與 repo 內的檔案 sha256 相同。
+  - **正式網址沒有外部請求、CSP 生效**（W4-5）：以 Chrome 開發者工具協定載入英文與繁中頁面，只請求同網域的頁面、`style.css`、`demo.svg`、`icon.svg`；在頁面插入的行內腳本與外部圖片都被 CSP 擋下。
+  - **Waitlist 登記範本**（W4-9）：`.github/DISCUSSION_TEMPLATE/waitlist.yml` 已在 `main`。新增討論的頁面要登入才能開啟，表單顯示由專案負責人確認。
+  - **外部連結**（W4-7）：手動觸發的 [External links](https://github.com/yongxinc/rag-inject-scan/actions/runs/51719167595) 通過，10 個外部網址都有效。
+  - 同一個 commit 的 [CI](https://github.com/yongxinc/rag-inject-scan/actions/runs/51718792633) 與 [Example scan](https://github.com/yongxinc/rag-inject-scan/actions/runs/51718792570) 全綠。
+- [x] **內部連結檢查涵蓋更多文件**：`docs/THREAT_MODEL.md`、`docs/BACKLOG.md`、`docs/interviews/GUIDE.md` 也納入 `check_links.py`。
 - [ ] **命令列輸出與報告的英文版**：`v0.3.0` 只有繁體中文，英文使用者看不懂報告。
 - [ ] **威脅模型的英文版**：英文 README 目前只有摘要。
 - [ ] **使用者訪談**：由專案負責人依 [GUIDE.md](interviews/GUIDE.md) 進行，結果填入 [FINDINGS.md](interviews/FINDINGS.md)。

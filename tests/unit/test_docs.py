@@ -144,6 +144,8 @@ def test_no_overclaiming_and_limits_are_linked():
 
 
 def test_local_links_work():
+    docs = {"docs/CLAIMS.md", "docs/THREAT_MODEL.md", "docs/BACKLOG.md", "docs/interviews/GUIDE.md"}
+    assert docs <= set(check_links.FILES)
     assert check_links.main(["--local"]) == 0
 
 
